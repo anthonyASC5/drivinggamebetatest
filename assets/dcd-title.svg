@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 415">
+<defs>
+ <linearGradient id="iron" x2="0" y2="1"><stop stop-color="#676466"/><stop offset=".14" stop-color="#272b2c"/><stop offset=".49" stop-color="#171b1b"/><stop offset=".51" stop-color="#403c36"/><stop offset=".65" stop-color="#231f1c"/><stop offset="1" stop-color="#110d0e"/></linearGradient>
+ <linearGradient id="ink" x2="0" y2="1"><stop stop-color="#ff8271"/><stop offset=".23" stop-color="#ff3c32"/><stop offset=".76" stop-color="#b40c0e"/><stop offset="1" stop-color="#750408"/></linearGradient>
+ <filter id="worn" color-interpolation-filters="sRGB">
+  <feTurbulence baseFrequency=".18 .4" numOctaves="3" result="n"/>
+  <feColorMatrix in="n" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 6 0 0 0 -2.98" result="dust"/>
+  <feComposite in="dust" in2="SourceGraphic" operator="in" result="grit"/>
+  <feComposite in="grit" in2="SourceGraphic" operator="over" result="print"/>
+  <feDisplacementMap in="print" in2="n" scale="6" xChannelSelector="R" yChannelSelector="G"/>
+ </filter>
+ <g id="bolt"><circle r="10" fill="#080707"/><circle r="7" fill="#918777"/><path stroke="#2e231f" stroke-width="3" d="M-5 4L5 -4"/></g>
+ <g id="splash" fill="#9b0909"><path d="M-120 -40L-16 -13L-33 -68L0 -12L40 -37L12 -4L85 28L1 8L-26 37L-14 9L-69 9L-18 1Z"/><circle cy="-37" cx="28" r="6"/><circle cy="-26" cx="-26" r="14"/><circle cx="-76" cy="-34" r="6"/><circle cx="23" cy="-60" r="4"/><circle cx="-95" cy="32" r="9"/><circle cx="-115" cy="40" r="3"/></g>
+</defs>
+<g transform="rotate(-5 415 202)">
+<use href="#splash" x="222" y="81"/><use href="#splash" x="622" y="88"/>
+<path fill="#090707" stroke="#0c0909" stroke-width="18" d="M99 89H735V300H99Z"/>
+<rect x="91" y="78" width="648" height="219" rx="15" fill="url(#iron)" stroke="#766a5c" stroke-width="6"/>
+<rect x="103" y="90" width="624" height="194" rx="7" fill="none" stroke="#918679" stroke-width="3"/>
+<g fill="#810b09"><use href="#splash" x="260" y="263"/><use href="#splash" x="567" y="268"/><path d="M216 271l6 77 4 -78 22 4 3 111 5 -110 58 12 3 35 4 -54 161 7 9 76 2 -79 33 1 6 110 4 -119 19 10 3 48 6 -59 48 19 4 63 4 -86Z"/></g>
+<g filter="url(#worn)" font-family="Impact,Arial Black,sans-serif" font-weight="900" text-anchor="middle" stroke-linejoin="round">
+<text x="415" y="174" fill="#f7edd6" font-size="103" textLength="479" lengthAdjust="spacingAndGlyphs" letter-spacing="3">DEAD CITY</text>
+<text x="415" y="307" font-size="169" fill="url(#ink)" stroke="#120405" paint-order="stroke" stroke-width="17" textLength="615" lengthAdjust="spacingAndGlyphs">DRIVE</text>
+</g>
+<use href="#bolt" x="126" y="116"/><use href="#bolt" x="704" y="116"/>
+<path stroke="#a99b7d" stroke-width="3" d="M35 138H166M61 151H166M82 164H166M664 138H795M664 151H769M664 164H748"/>
+</g></svg>

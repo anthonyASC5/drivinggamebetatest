@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dead City Drive | DCD</title>
+    <meta name="application-name" content="Dead City Drive" />
+    <meta
+      name="description"
+      content="Dead City Drive (DCD) is a nighttime zombie survival and driving game. Customize your car and explore a haunted motel."
+    />
+    <meta property="og:title" content="Dead City Drive | DCD" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="assets/dcd-night.png" />
+    <meta name="twitter:title" content="Dead City Drive | DCD" />
+    <link rel="icon" href="assets/dcd.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three-0.174.0/three.module.min.js",
+          "three/addons/": "./vendor/three-0.174.0/"
+        }
+      }
+    </script>
+    <!-- All local Three.js modules and addons are pinned to 0.174.0. -->
+  </head>
+  <body data-screen="titleMenu">
+    <canvas id="view" aria-label="Dead City Drive driving simulation"></canvas>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 44 26">
+          <path fill="currentColor" d="M0 26 13 0H20L7 26ZM11 26 24 0H31L18 26ZM22 26 35 0H44L31 26Z" /></svg
+        >DEAD CITY DRIVE
+      </div>
+      <div class="tools">
+        <span class="fps"><i></i><b id="fps">—</b> FPS</span>
+        <button id="day" title="Toggle daylight" aria-label="Toggle daylight">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.2 2.2m11.2 11.2 2.2 2.2M4.2 19.8l2.2-2.2M17.6 6.4l2.2-2.2"
+            />
+          </svg>
+        </button>
+        <button id="gear" title="Graphics (G)" aria-label="Graphics settings">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="3.4" />
+            <path
+              d="M9.6 4.2 10.3 2h3.4l.7 2.2 2 .9 2.1-1 2.4 2.4-1 2.1.9 2 2.1.6v3.2l-2.3.6-1 1.9.8 2-2.5 2.2-2.1-1-1.7.6-.6 1.8h-3.3l-.7-2-2-.8-2 .9-2.3-2.5.9-2-.9-2L1 13.4V10l2.3-.6.9-1.9-.8-2 2.4-2.1 1.9 1.1Z"
+              transform="translate(.5 .1) scale(.96)"
+            />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <div id="map">
+      <svg viewBox="-100 -100 200 200">
+        <g id="streets"></g>
+        <path d="M0 -13 9 10 0 6 -9 10Z" fill="var(--lime)" stroke="#182018" stroke-width="1.5" /></svg
+      ><b>N</b>
+    </div>
+    <div id="tips">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span
+      ><span><kbd>Space</kbd> Handbrake</span><span><kbd>M</kbd> Map</span><span><kbd>R</kbd> Reset</span
+      ><span><kbd>X</kbd> Exit</span>
+    </div>
+    <div id="dial">
+      <svg viewBox="-120 -120 240 240" id="ticks"></svg>
+      <div id="speed">000</div>
+      <div class="unit">KM/H</div>
+      <div id="shift">N</div>
+    </div>
+    <section id="titleMenu" aria-label="Dead City Drive">
+      <h1><img src="assets/dcd-title.svg" alt="Dead City Drive" /></h1>
+      <nav aria-label="Main menu">
+        <button id="newGame">New Game</button>
+        <button id="titleOptions">Options</button>
+        <button id="titleControls">Controls</button>
+        <button id="titleUpdates">Updates</button>
+      </nav>
+      <small>DCD &nbsp; / &nbsp; BETA 05</small>
+    </section>
+    <section id="controls" class="overlay" hidden aria-label="Controls">
+      <div class="sheet">
+        <h1>Controls</h1>
+        <h3>Drive</h3>
+        <p>WASD to drive · Space for handbrake · C for chase distance · X to exit when stopped</p>
+        <h3>On foot</h3>
+        <p>
+          Move the mouse to look. Hold right-click for iron sights and left-click to fire. Esc releases the
+          mouse. Click to recapture it.
+        </p>
+        <p>
+          WASD to move · Shift to sprint · Space to jump · 1 / 2 to switch weapons · R to reload · X to get
+          back in
+        </p>
+        <h3>City</h3>
+        <p>M for map · G for graphics · F for fullscreen</p>
+        <button id="controlsBack" class="go">Back <span>Esc</span></button>
+      </div>
+    </section>
+    <section hidden class="overlay" id="updates" aria-label="Beta updates">
+      <div class="sheet">
+        <div class="eyebrow"><span>Beta</span> Update &nbsp; / &nbsp; 05</div>
+        <h1>Dead City Drive</h1>
+        <div class="news">
+          <div>
+            <svg viewBox="0 0 24 24"><path d="M3 21V8L12 3L21 8V21M6 21V11H18V21M6 14H18M6 17H18" /></svg>
+            <div>
+              <strong>The motel</strong>
+              <p>Cross the street to your left. Follow the flickering lamps upstairs to rooms 201–203.</p>
+            </div>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M1 12H7M17 12H23M12 1V7M12 17V23M11 12H13" />
+            </svg>
+            <div>
+              <strong>Infected streets</strong>
+              <p>Press X to get out. Hold right-click for iron sights. Press 2 for the Desert Eagle.</p>
+            </div>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24"><path d="M2 5L9 3L15 5L22 3V19L15 21L9 19L2 21ZM9 3V19M15 5V21" /></svg>
+            <div>
+              <strong>City Garage</strong>
+              <p>Fit widebody kits, remove panels and tune your stance. Press M to find the garage.</p>
+            </div>
+          </div>
+        </div>
+        <p class="credits">
+          This beta runs on Three.js r174 and WebGL 2, with vanilla JavaScript, HTML, CSS and Web Audio.
+        </p>
+        <button class="go" id="continue">Enter to play <span>↵</span></button>
+      </div>
+    </section>
+    <section class="overlay" id="garage" aria-label="City garage" hidden>
+      <div id="turntable" aria-label="Drag to rotate car view, scroll to zoom"></div>
+      <div class="sheet">
+        <div class="eyebrow"><span>01</span> Dead City Drive Customs</div>
+        <h1>City Garage</h1>
+        <nav id="tabs" aria-label="Customization categories"></nav>
+        <div id="catalog">
+          <section id="Build">
+            <label for="paint">Body paint <input type="color" id="paint" /></label>
+            <div id="swatches"></div>
+            <h3>Complete kits</h3>
+            <div id="kits"></div>
+            <p>Original designs. Applying a kit resets parts, wheels and stance. Your paint stays.</p>
+          </section>
+          <section id="Body" hidden></section>
+          <section id="Wheels" hidden></section>
+          <section id="Stance" hidden></section>
+        </div>
+        <p id="saveStatus">Saved on this device · Reverse out with S</p>
+        <button class="go" id="leave">Return to car <span>↵</span></button>
+      </div>
+      <div id="angles">
+        <span>Drag to rotate · Scroll to zoom</span>
+        <div><button>Front</button><button>Side</button><button>Rear</button></div>
+      </div>
+    </section>
+    <section id="atlas" class="overlay" aria-label="City map" hidden>
+      <div class="sheet">
+        <div class="title">
+          <h2>Dead City Drive</h2>
+          <button id="closeMap" aria-label="Close map">×</button>
+        </div>
+        <svg id="city" viewBox="-322 -322 644 644" aria-label="North up">
+          <g id="blocks"></g>
+          <g id="routes"></g>
+          <path d="M0 -98V-22" stroke="#80beff" stroke-width="18" stroke-dasharray="7 5" />
+          <g id="markers"></g>
+          <circle id="parked" r="8" fill="white" stroke="#000" stroke-width="2" />
+          <path id="here" d="M0 -16 11 12 0 7 -11 12Z" fill="var(--lime)" stroke="#080f15" stroke-width="2" />
+          <text x="285" y="-296" fill="white">↑ N</text>
+        </svg>
+        <div class="legend">
+          <b>▲ You</b> <span>● Car</span> <span>● Infected</span> <span>▥ Tunnel</span> <kbd>M</kbd>
+        </div>
+      </div>
+    </section>
+    <aside hidden id="panel">
+      <div class="title">
+        <h2>Graphics</h2>
+        <button aria-label="Close settings" id="close">×</button>
+      </div>
+      <div id="options"></div>
+      <p id="warning" role="status"></p>
+      <p id="metrics"></p>
+      <p id="asset">Loading Huracán</p>
+      <p>G &nbsp; Settings &nbsp; · &nbsp; F &nbsp; Fullscreen &nbsp; · &nbsp; R &nbsp; Reset</p>
+    </aside>
+    <div id="loading">
+      <strong>DEAD CITY DRIVE</strong><progress max="100" value="8"></progress
+      ><span>Preparing Dead City Drive</span>
+    </div>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
