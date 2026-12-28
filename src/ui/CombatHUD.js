@@ -1,69 +1,79 @@
+import { melee } from '../weapons/Catalog.js';
+import { CAP } from '../zombies/ZombieManager.js';
 export function combatHUD() {
   const $ = (id) => document.getElementById(id);
   document.body.insertAdjacentHTML(
     'beforeend',
     `<div id="combat">
- <div id="blood"></div><div id="stats"></div><div id="hp">✚ <b></b><meter min="0" max="100"></meter></div>
- <div id="ammo"><strong>AK-47</strong><div><b></b> / <span></span></div><small></small></div>
- <div id="reticle">+</div><div id="hint"></div></div><div id="notice"></div>`,
+ <div id="blood"></div><div id="stats"></div><div id="hp"><b></b><i></i></div>
+ <div id="ammo"><small></small><div><b></b> <span></span></div></div>
+ <div id="hint"></div></div><div id="notice"></div>`,
   );
-  const dots = Array.from({ length: 40 }, () => {
-    let o = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    o.setAttribute('r', 5);
-    o.setAttribute('fill', '#ff453e');
+  const dots = Array.from({ length: CAP }, () => {
+    const o = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    o.setAttribute('r', 4);
+    o.setAttribute('fill', '#ff5a50');
+    o.style.display = 'none';
     $('streets').append(o);
     return o;
   });
+  const [health, bar] = $('hp').children,
+    [weapon, rounds] = $('ammo').children,
+    [mag, reserve] = rounds.children;
+  // Write to the page only when a value changes.
+  const text = (o, v) => o.textContent !== String(v) && (o.textContent = v);
   let lastUpdate = 0,
-    wasDriving = false;
-  return (g, z, near) => {
+    wasDriving = false,
+    lastMarker = 0,
+    fresh = 0,
+    held = '';
+  return (g, z, near, owned) => {
     const driving = g.mode === 'DRIVING',
-      dead = g.mode === 'DEAD';
-    $('combat').hidden = driving;
-    $('dial').style.display = driving ? '' : 'none';
-    $('tips').style.display = driving ? '' : 'none';
-    $('notice').textContent = dead
-      ? 'YOU DIED   ·   R  Restart'
-      : g.message > 0
-        ? 'Slow below 5 km/h to exit'
-        : near && g.mode === 'ON_FOOT'
-          ? 'X   ·   Enter vehicle'
-          : '';
-    const now = performance.now();
+      now = performance.now();
+    if (document.body.dataset.mode !== g.mode) document.body.dataset.mode = g.mode;
+    $('combat').hidden = driving || ['AWAKENING', 'WAKING', 'AMBUSH', 'SCENE', 'CUTSCENE', 'PASSENGER'].includes(g.mode);
+    $('dial').hidden = $('tips').hidden = !driving;
+    // Restart the marker animation for every confirmed kill.
+    if (g.marker > lastMarker) {
+      const m = $('marker');
+      m.className = '';
+      void m.offsetWidth;
+      m.className = g.marks > 1 ? 'two' : 'one';
+    }
+    lastMarker = g.marker;
+    text(
+      $('notice'),
+      g.message > 0 ? g.caption : g.prompt || (near && g.mode === 'ON_FOOT' ? 'X · Enter vehicle' : ''),
+    );
     const refreshDots = wasDriving !== driving || now - lastUpdate > 80;
+    if (wasDriving && !driving) fresh = now;
     wasDriving = driving;
-    if (refreshDots) lastUpdate = now;
-    let n = 0;
-    z.forEach((a, i) => {
-      const alive = a.active && a.hp > 0;
-      if (alive) n++;
-      if (!refreshDots) return;
-      const dot = dots[i];
-      dot.style.display = alive && (driving || a.p.distanceTo(g.p) < 60) ? '' : 'none';
-      dot.setAttribute('cx', a.p.x);
-      dot.setAttribute('cy', a.p.z);
-    });
+    if (refreshDots) {
+      lastUpdate = now;
+      dots.forEach((dot, i) => {
+        const a = z[i],
+          show = a?.active && a.hp > 0 && (driving || a.p.distanceTo(g.p) < (g.indoors ? 14 : 60));
+        dot.style.display = show ? '' : 'none';
+        if (!show) return;
+        dot.setAttribute('cx', a.p.x);
+        dot.setAttribute('cy', a.p.z);
+      });
+    }
     if (driving) return;
-    $('stats').textContent = g.kills + '  KILLS    /    ' + n + '  INFECTED';
-    $('blood').style.opacity = g.hurt * 2;
-    $('hp').querySelector('meter').value = g.hp;
-    $('hp').querySelector('b').textContent = g.hp;
-    $('ammo').querySelector('strong').textContent = g.weapon;
-    $('ammo').querySelector('b').textContent = g.mag;
-    $('ammo').querySelector('span').textContent = g.reserve;
-    $('ammo').querySelector('small').textContent =
-      g.reload > 0
-        ? 'RELOADING'
-        : g.mag
-          ? g.weapon === 'AK-47'
-            ? 'AUTO'
-            : 'SEMI'
-          : g.reserve
-            ? 'R   RELOAD'
-            : 'EMPTY';
-    $('reticle').textContent = dead ? '' : g.hit > 0 ? '×' : g.mode === 'AIMING' ? '' : '+';
-    $('reticle').style.color = g.hit > 0 ? '#ff4338' : 'white';
-    $('reticle').style.fontSize = (g.hit > 0 ? 36 : g.mode === 'AIMING' ? 19 : g.moving ? 34 : 26) + 'px';
-    $('hint').textContent = dead ? '' : 'RMB  Iron sights    1 / 2  Weapons    R  Reload    M  Map';
+    text($('stats'), g.coins.toLocaleString() + (g.coins === 1 ? ' coin' : ' coins') + '  ·  ' + g.kills + (g.kills === 1 ? ' kill' : ' kills'));
+    $('blood').style.opacity = Math.min(1, g.hurt * 2 + Math.max(0, 0.35 - g.hp / 100));
+    text(health, Math.ceil(g.hp) + (g.armor ? '  +' + g.armor : ''));
+    bar.style.setProperty('--v', g.hp / 100);
+    rounds.hidden = melee(g.weapon);
+    text(weapon, g.reload > 0 ? 'Reloading' : g.weapon);
+    text(mag, g.mag);
+    text(reserve, g.reserve);
+    // Reminders appear when something changes, then get out of the way.
+    if (held !== g.weapon + owned.size) {
+      held = g.weapon + owned.size;
+      fresh = now;
+    }
+    $('hint').style.opacity = now - fresh < 7000 ? 1 : 0;
+    text($('hint'), (owned.size > 5 ? 'Scroll  Change weapon     I  Inventory' : [...owned].map((name, i) => i + 1 + ' ' + name).join('     ')) + (owned.size > 1 ? '' : '     Right click  Aim     H  Inspect     I  Inventory     Esc  Pause'));
   };
 }

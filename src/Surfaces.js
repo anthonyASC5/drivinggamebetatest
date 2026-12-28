@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { scanned } from './Textures.js';
 
 // Tileable multiscale weathering. One packed texture carries AO, roughness
 // and metallic masks in the channels used by MeshStandardMaterial.
@@ -89,10 +90,17 @@ export function surfaces() {
     }
     return { map: texture(base, true), normalMap: texture(normal), packed: texture(orm) };
   }
-  const stone = generate(false),
+  // Walls and slabs are photographed concrete; the tint cancels the scan's own
+  // colour so the palette of the city still decides.
+  const scan = (key, mean) => {
+    const { map, normalMap, roughnessMap } = scanned(key);
+    return map && { map, normalMap, packed: roughnessMap, tint: new T.Color(...mean.map((v) => 0.5 / v)), relief: 1.1, scan: true };
+  };
+  const stone = scan('concrete', [0.107, 0.081, 0.058]) ?? generate(false),
+    paving = scan('paving', [0.218, 0.179, 0.135]) ?? stone,
     metal = generate(true);
-  function finish(color, options = {}) {
-    const maps = options.metalness ? metal : stone;
+  function finish(color, { pavement, ...options } = {}) {
+    const maps = options.metalness ? metal : pavement ? paving : stone;
     const mat = new T.MeshStandardMaterial({
       color,
       map: maps.map,
@@ -103,6 +111,11 @@ export function surfaces() {
       aoMap: maps.packed,
       ...options,
     });
+    mat.customProgramCacheKey = () => 'finish' + (pavement ? 1 : 0);
+    // Scans keep height where metalness would be.
+    if (maps.scan) mat.metalnessMap = null;
+    if (maps.tint && mat.map === maps.map) mat.color.multiply(maps.tint);
+    if (maps.relief) mat.normalScale.setScalar(maps.relief);
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace(
         '#include <uv_vertex>',
@@ -110,8 +123,11 @@ export function surfaces() {
       #include <uv_vertex>
       #ifdef USE_INSTANCING
         vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-        vec2 tile=uv*vec2(abs(normal.x)>.65?size.z:size.x,abs(normal.y)>.65?size.z:size.y)*.26+instanceMatrix[3].xz*.31;
-        vMapUv=tile;vNormalMapUv=tile;vRoughnessMapUv=tile;vMetalnessMapUv=tile;vAoMapUv=tile;
+        vec2 tile=uv*vec2(abs(normal.x)>.65?size.z:size.x,abs(normal.y)>.65?size.z:size.y)*${pavement ? '.555' : '.42'}+instanceMatrix[3].xz*.31;
+        vMapUv=tile;vNormalMapUv=tile;vRoughnessMapUv=tile;vAoMapUv=tile;
+        #ifdef USE_METALNESSMAP
+        vMetalnessMapUv=tile;
+        #endif
       #endif`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -133,57 +149,174 @@ export function surfaces() {
     };
     return mat;
   }
-  return { stone, metal, finish };
+  return { stone, metal, paving, finish };
 }
 
 export function vehicleFinish(o, m, maps) {
-  if (m.name === 'Rubber') {
-    m.roughness = 0.99;
-    m.roughnessMap = maps.stone.packed;
-    m.normalMap = maps.stone.normalMap;
-    m.normalScale.setScalar(0.46);
-    m.metalness = 0;
-  }
+  if (m.name === 'Rubber') tyreRubber(m);
   if (m.name === 'Paint') {
-    // Weld only nearly aligned normals across coincident UV seam vertices.
-    const { position, normal } = o.geometry.attributes;
-    const groups = new Map(),
-      n = new T.Vector3(),
-      sum = new T.Vector3();
-    for (let i = 0; i < position.count; i++) {
-      const k = [position.getX(i), position.getY(i), position.getZ(i)]
-        .map((v) => Math.round(v * 10000))
-        .join('/');
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(i);
-    }
-    const old = normal.clone(),
-      other = new T.Vector3();
-    for (const ids of groups.values())
-      if (ids.length > 1)
-        for (const i of ids) {
-          n.fromBufferAttribute(old, i);
-          sum.setScalar(0);
-          for (const j of ids) if (n.dot(other.fromBufferAttribute(old, j)) > 0.89) sum.add(other);
-          sum.normalize();
-          normal.setXYZ(i, sum.x, sum.y, sum.z);
-        }
-    m.metalness = 0.57;
-    m.roughness = 0.256;
-    m.clearcoat = 1;
-    m.clearcoatRoughness = 0.164;
-    m.normalMap = maps.metal.normalMap;
-    m.normalScale.setScalar(0.055);
-    m.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <roughnessmap_fragment>',
-        `
-      #include <roughnessmap_fragment>
-      float speck=texture2D(normalMap,vNormalMapUv*6.).r;
-      float flake=smoothstep(.55,.70,speck);
-      diffuseColor.rgb*=.98+.18*flake;
-      roughnessFactor+=.035-.089*flake;`,
-      );
-    };
+    weld(o.geometry);
+    m.normalMap = m.map = null;
+    carPaint(m);
   }
+}
+
+export function tyreRubber(m) {
+  Object.assign(m, { roughness: 0.94, metalness: 0, normalMap: null, roughnessMap: null, envMapIntensity: 0.35 });
+  m.userData.surface = 'rubber';
+  return m;
+}
+// Metallic paint in three layers: a base that darkens as it turns away, flakes
+// that each face their own way, and lacquer with the faint ripple of a sprayed
+// finish. Road film dulls the lacquer along the sills.
+export function carPaint(m) {
+  Object.assign(m, { metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.045, envMapIntensity: 5 });
+  Object.assign(m.userData, { surface: 'coat', exact: true });
+  m.customProgramCacheKey = () => 'lacquer';
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vPaint;\nvoid main() {\n  vPaint=position;');
+    shader.fragmentShader =
+      `varying vec3 vPaint;
+float paintHash(vec3 p){p=fract(p*vec3(.1031,.11369,.13787));p+=dot(p,p.yzx+19.19);return fract((p.x+p.y)*p.z);}
+float paintNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  vec4 a=vec4(paintHash(i),paintHash(i+vec3(1.,0.,0.)),paintHash(i+vec3(0.,1.,0.)),paintHash(i+vec3(1.,1.,0.)));
+  vec4 b=vec4(paintHash(i+vec3(0.,0.,1.)),paintHash(i+vec3(1.,0.,1.)),paintHash(i+vec3(0.,1.,1.)),paintHash(i+vec3(1.)));
+  vec4 c=mix(a,b,f.z);vec2 d=mix(c.xy,c.zw,f.y);return mix(d.x,d.y,f.x);}
+float film;
+` +
+      shader.fragmentShader
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+      film=smoothstep(.62,.12,vPaint.y+.3*paintNoise(vPaint*vec3(5.,9.,3.)))*(.45+.55*paintNoise(vPaint*24.));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.047,.038),film*.62);
+      roughnessFactor=mix(roughnessFactor,.88,film*.8);`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+      float flop=abs(dot(normal,normalize(vViewPosition)));
+      diffuseColor.rgb*=mix(.58,1.12,flop*flop);
+      float flakes=1.-smoothstep(1.4,6.,length(vViewPosition));
+      if(flakes>0.){
+        vec3 id=floor(vPaint*850.);
+        vec3 tip=vec3(paintHash(id),paintHash(id+17.),paintHash(id+31.))-.5;
+        normal=normalize(normal+tip*.42*flakes*step(.45,paintHash(id+53.))*(1.-film));
+      }`,
+        )
+        .replace(
+          '#include <clearcoat_normal_fragment_maps>',
+          `#include <clearcoat_normal_fragment_maps>
+      vec3 peel=vec3(paintNoise(vPaint*170.),paintNoise(vPaint*170.+31.),paintNoise(vPaint*170.+67.))-.5;
+      clearcoatNormal=normalize(clearcoatNormal+peel*.034*(1.-smoothstep(3.,11.,length(vViewPosition))));`,
+        )
+        .replace(
+          '#include <lights_physical_fragment>',
+          `#include <lights_physical_fragment>
+      #ifdef USE_CLEARCOAT
+        material.clearcoat*=1.-film*.85;
+        material.clearcoatRoughness=mix(material.clearcoatRoughness,.5,film*.7);
+      #endif`,
+        );
+  };
+  return m;
+}
+
+// Smooth panels across the seams that UV islands left in them.
+export function weld(geometry) {
+  // Weld only nearly aligned normals across coincident UV seam vertices.
+  const { position, normal } = geometry.attributes;
+  const groups = new Map(),
+    n = new T.Vector3(),
+    sum = new T.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    const k = [position.getX(i), position.getY(i), position.getZ(i)]
+    .map((v) => Math.round(v * 10000))
+    .join('/');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
+  }
+  const old = normal.clone(),
+    other = new T.Vector3();
+  for (const ids of groups.values())
+    if (ids.length > 1)
+    for (const i of ids) {
+      n.fromBufferAttribute(old, i);
+      sum.setScalar(0);
+      for (const j of ids) if (n.dot(other.fromBufferAttribute(old, j)) > 0.89) sum.add(other);
+      sum.normalize();
+      normal.setXYZ(i, sum.x, sum.y, sum.z);
+    }
+}
+
+// Lamps are drawn into: a black housing with projector bowls, an LED blade and
+// a ribbed lens, set back behind the glass so they shift as you walk past.
+export function lampLayout(geometry) {
+  const { position } = geometry.attributes, lamp = new Float32Array(position.count * 4), box = { [-1]: [9, -9, 9, -9], 1: [9, -9, 9, -9] };
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), b = box[x < 0 ? -1 : 1];
+    b[0] = Math.min(b[0], Math.abs(x)); b[1] = Math.max(b[1], Math.abs(x)); b[2] = Math.min(b[2], y); b[3] = Math.max(b[3], y);
+  }
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), b = box[x < 0 ? -1 : 1], w = Math.max(0.02, b[1] - b[0]), h = Math.max(0.02, b[3] - b[2]);
+    lamp.set([(Math.abs(x) - b[0]) / w, (position.getY(i) - b[2]) / h, w / h, x < 0 ? -h : h], i * 4);
+  }
+  geometry.setAttribute('lampAt', new T.BufferAttribute(lamp, 4));
+}
+export function lampMaterial(m, rear) {
+  m.customProgramCacheKey = () => 'lamp' + rear;
+  const clear = (m.userData.clear = { value: 0 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.clearLens = clear;
+    shader.vertexShader = shader.vertexShader.replace(
+      'void main() {',
+      'attribute vec4 lampAt;varying vec4 vLamp;varying vec3 vLampEye,vLampN;\nvoid main() {\n vLamp=lampAt;vLampEye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz-position;vLampN=normal;',
+    );
+    shader.fragmentShader =
+      'uniform float clearLens;varying vec4 vLamp;varying vec3 vLampEye,vLampN;\nfloat blob(vec2 p,float r,float s){return 1.-smoothstep(r-s,r+s,length(p));}\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `if(vLamp.z>0.){
+        float h=abs(vLamp.w),side=sign(vLamp.w);
+        vec3 eye=normalize(vLampEye);
+        vec2 back=-vec2(eye.x*side,eye.y)/max(abs(eye.z),.3)*${rear ? '.02' : '.05'}/h;
+        vec2 p=vec2(vLamp.x*vLamp.z,vLamp.y),q=p+back,f=p+back*.35;
+        float wide=vLamp.z,px=fwidth(p.y)+.004;
+        vec3 lit=outgoingLight,c=vec3(.012,.013,.016);
+        ${
+          rear
+            ? `// Rows of LEDs behind red acrylic, with a brighter outline.
+        vec2 g=fract(q*vec2(9.,9.))-.5;
+        float led=exp(-dot(g,g)*16.),rim=1.-smoothstep(.05,.1,min(min(f.x,wide-f.x),min(f.y,1.-f.y)));
+        c=lit*(.05+.42*led+.75*rim);
+        if(clearLens>.5){
+          // Clear lens: a fluted chrome bowl with two red bulbs standing in it.
+          float flute=.5+.5*sin(q.x*62.),fall=.35+.65*smoothstep(0.,1.,q.y);
+          c=vec3(.2,.21,.225)*(.3+.7*flute*flute)*fall;
+          c=mix(c,vec3(.32,.33,.35),rim*.6);
+          for(int i=0;i<2;i++){
+            vec2 o=q-vec2(wide*(i==0?.28:.72),.5);
+            float r=length(o);
+            c=mix(c,vec3(.03,.012,.012),smoothstep(.27+px,.27-px,r)*.7);
+            c+=lit*(.75*blob(o,.17,.05)+.12*exp(-r*r*14.));
+          }
+        }`
+            : `// Two projectors in chromed bowls and a light blade along the lower edge.
+        for(int i=0;i<2;i++){
+          vec2 o=q-vec2(wide*(i==0?.32:.7),.56);
+          float r=length(o),bowl=smoothstep(.4+px,.4-px,r),R=i==0?1.:.55;
+          c=mix(c,vec3(.16,.17,.19)*(.45+.55*sin(r*70.))*(1.-r)+lit*.05*R,bowl);
+          c=mix(c,vec3(.02),smoothstep(px,-px,abs(r-.25)-.02));
+          c+=lit*R*(1.3*blob(o,.15,.09)+.16*exp(-r*r*26.));
+        }
+        float blade=smoothstep(.045+px,.045-px,abs(f.y-.15-.07*f.x/wide))*step(.06,f.x/wide)*step(f.x/wide,.96);
+        c+=lit*.75*blade;`
+        }
+        float gloss=pow(1.-abs(dot(normalize(vLampN),eye)),4.);
+        outgoingLight=c*(.9+.1*sin(p.x*140.))+vec3(.05,.06,.08)*(.12+gloss*2.);
+      }${rear ? 'else if(clearLens>.5)outgoingLight=vec3(.17,.175,.185)+outgoingLight*.16;' : ''}
+      #include <opaque_fragment>`,
+      );
+  };
+  return m;
 }

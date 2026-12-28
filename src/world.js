@@ -1,11 +1,30 @@
+import { lightingFixtures, streetLights } from './graphics.js';
+import { buildExchange } from './systems/Exchange.js';
+import { buildPark, park as parkSite } from './Park.js';
+import { fabrics } from './effects/Cloth.js';
 import { trees } from './Trees.js';
-import { streetLights } from './StreetLights.js';
 import { surfaces } from './Surfaces.js';
 import { architecture } from './Architecture.js';
 import { buildMotel } from './Motel.js';
+import { brownstones } from './Brownstones.js';
 import * as T from 'three';
+import { rollShutter } from './systems/Shutter.js';
 
-export const garage = { x: 32, z: 60, front: 19, halfWidth: 9 };
+export const garage = { x: 32, z: -180, front: 19, halfWidth: 9 };
+// Selected blocks have one straight brick lane. The rest are continuous frontage.
+export const alleys = [
+  { x: 46, z: 60 },
+  { x: -46, z: 60 },
+  { x: 166, z: 60 },
+  { x: -166, z: 60 },
+  { x: -74, z: -180 },
+  { x: 74, z: 180 },
+  { x: -166, z: -180 },
+];
+export const alleyHalf = 4.5;
+export const hotel = { x: 212, z: -60 };
+// The car lot takes the eastern frontage of the block north of the hotel.
+export const lot = { x: 207.6, z: -180, w: 26, d: 78 };
 export const roads = [-240, -120, 0, 120, 240];
 export function canvasMap(w, h, draw) {
   const c = document.createElement('canvas');
@@ -30,6 +49,7 @@ export function buildWorld(scene) {
   const maps = surfaces(),
     finish = maps.finish;
   const concrete = finish(0x87837b),
+    walk = finish(0xa8a399, { pavement: true }),
     steel = finish(0x41434a, { metalness: 0.48 }),
     dark = finish(0x171b23);
   const ivory = finish(0xd8d4c4),
@@ -37,9 +57,23 @@ export function buildWorld(scene) {
     ice = lit(0.93, 1.03, 1.24);
   const red = lit(2.4, 0.04, 0.019),
     green = lit(0.05, 1.55, 0.62);
+  let pole;
+  const falling = new Set();
+  function beginPole(lx,lz,h) {
+    const collider = { x0: lx - 0.18, x1: lx + 0.18, z0: lz - 0.18, z1: lz + 0.18, h, prop: true };
+    boxes.push(collider);
+    pole = { pivot: new T.Vector3(lx, 0, lz), parts: [], angle: 0 };
+    const fixture = pole;
+    collider.topple = (dx, dz) => {
+      collider.disabled = true;
+      fixture.axis = new T.Vector3(dz, 0, -dx).normalize();
+      falling.add(fixture);
+      if (fixture.bulb) fixture.bulb.off = true;
+    };
+  }
   function box(mat, x, y, z, w, h, d, angle = 0, geo = cube) {
     if (!batches.has(mat)) batches.set(mat, { geo, items: [] });
-    batches.get(mat).items.push([x, y, z, w, h, d, angle]);
+    batches.get(mat).items.push([x, y, z, w, h, d, angle, pole]);
   }
   function block(x, z, w, d) {
     boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
@@ -84,33 +118,52 @@ export function buildWorld(scene) {
   noise.magFilter = T.LinearFilter;
   noise.minFilter = T.LinearMipmapLinearFilter;
   noise.needsUpdate = true;
-  const aggregate = maps.stone.normalMap.clone();
-  aggregate.repeat.setScalar(142);
-  aggregate.needsUpdate = true;
-  const asphalt = standard(0x47474a, {
-    roughness: 0.71,
-    metalness: 0.026,
-    normalMap: aggregate,
-    normalScale: new T.Vector2(0.38, 0.38),
-  });
+  // Everything about the carriageway, markings included, is in effects/Road.js.
+  const asphalt = standard(0xffffff, { roughness: 0.85 });
   const road = new T.Mesh(new T.PlaneGeometry(610, 610), asphalt);
   road.rotation.x = -Math.PI / 2;
   road.receiveShadow = true;
   road.layers.set(1);
   scene.add(road);
 
+  const brokenPoles = [];
+  // Lower the harbor surface beneath the seawalls so the city reads as an island.
+  box(standard(0x102b32, { roughness: 0.24, metalness: 0.42 }), 0, -1.8, 0, 1200, 0.12, 1200);
+  // Running-bond pavers, tiled every 3.85 m by the shared finish shader.
+  const brick = finish(0xffffff, {
+    map: canvasMap(1024, 1024, (c) => {
+      c.fillStyle = '#4a4440';
+      c.fillRect(0, 0, 1024, 1024);
+      for (let row = 0; row < 32; row++)
+        for (let k = -1; k < 16; k++) {
+          // Wrap the split brick so both tile edges share its color.
+          const n = Math.sin(((k + 16) % 16) * 91.7 + row * 47.3) * 9301,
+            t = n - Math.floor(n);
+          c.fillStyle = `hsl(${9 + t * 9} ${32 + t * 12}% ${43 + ((t * 7) % 1) * 15}%)`;
+          c.fillRect(k * 64 + (row % 2) * 32 + 2, row * 32 + 2, 60, 28);
+        }
+    }),
+  });
   const corners = [];
   const ribs = finish(0x434550, { metalness: 0.62 });
   const buildings = architecture(scene, box, block, corners, maps, rand);
   const { tower } = buildings;
+  const terrace = brownstones(scene, boxes);
+  let exchange;
+  const fabric = fabrics(scene);
+  // Lots taken over by the park and the Exchange still consume their share of
+  // the random stream, so the rest of the city keeps its layout.
+  const vacant = architecture(scene, () => {}, () => {}, [], maps, rand).tower;
   for (let x = -300; x <= 300; x += 120)
     for (let z = -300; z <= 300; z += 120) {
-      box(concrete, x, 0.024, z, 98.4, 0.2, 98.4);
+      box(walk, x, 0.024, z, 98.4, 0.2, 98.4);
       boxes.push({ x0: x - 49.1, x1: x + 49.1, z0: z - 49.1, z1: z + 49.1, curb: true });
       for (let i of [-1, 1]) {
         box(ivory, x + i * 49, 0.12, z, 0.35, 0.13, 98);
         box(ivory, x, 0.12, z + i * 49, 98, 0.13, 0.35);
       }
+      const alley = alleys.find((a) => Math.abs(a.x - x) < 60 && a.z === z);
+      if (alley) box(brick, alley.x, 0.087, z, alleyHalf * 2 + 0.6, 0.11, 97.6);
       for (let i = -1; i <= 1; i++)
         for (let j = -1; j <= 1; j++) {
           let h = i === 0 && j === 0 ? 70 + rand() * 110 : 9 + rand() ** 2 * 67;
@@ -118,9 +171,32 @@ export function buildWorld(scene) {
             h = (x < 0 ? [15, 32, 9] : [22, 10, 24])[j + 1];
           if (Math.abs(x) === 60 && i === -Math.sign(x) && z === -60)
             h = (x < 0 ? [55, 36, 19] : [43, 29, 17])[j + 1];
-          if (x === 60 && z === 60 && i === -1 && j === 0) continue;
+          if (x === 60 && z === -180 && i === -1 && j === 0) continue;
           if (x === -60 && z === 60 && i === 1 && j === 1) continue;
-          tower(x + i * 28, z + j * 28, 23 + rand() * 4, 23 + rand() * 4, h, true);
+          // The enterable hotel replaces this block's frontage on the eastern avenue.
+          const byHotel = x === 180 && z === hotel.z && i === 1;
+          if (byHotel && !j) continue;
+          // Neighbors meet at shared walls, except where a lane separates two columns.
+          const edge = (side) => {
+            const at = x + side * 14;
+            return alley?.x === at ? at + (i * 28 + x > at ? 1 : -1) * (alleyHalf + 0.3) : at;
+          };
+          const outerX = 39.5 + rand() * 2,
+            outerZ = 39.5 + rand() * 2;
+          const x0 = i < 0 ? x - outerX : edge(i > 0 ? 1 : -1),
+            x1 = i > 0 ? x + outerX : edge(i < 0 ? -1 : 1);
+          const party = byHotel ? 16.5 : 14;
+          const z0 = j < 0 ? z - outerZ : z + (j > 0 ? party : -party),
+            z1 = j > 0 ? z + outerZ : z + (j < 0 ? -party : party);
+          if (x === -60 && z === 60 && i === -1 && j === 1) {
+            exchange = buildExchange(scene, lights, fabric, { x0, x1, z0, z1 });
+            boxes.push({ x0, x1, z0, z1, h: exchange.top.y });
+          }
+          // A terrace of brownstones faces the hotel across the avenue.
+          const row = x === 300 && z === hotel.z && i === -1;
+          if (row) terrace.house({ x0, x1, z0, z1 }, [{ floors: 5, tint: 0xa58f80, ends: 'n' }, { floors: 4, tint: 0xe8dccb }, { floors: 5, tint: 0xb57d66, ends: 's' }][j + 1]);
+          const taken = row || (x === 180 && z === lot.z && i === 1) || (x === parkSite.x && z === parkSite.z) || (x === -60 && z === 60 && i === -1 && j === 1);
+          (taken ? vacant : tower)((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, h, true);
         }
     }
   for (let i = -10; i <= 10; i++)
@@ -129,6 +205,7 @@ export function buildWorld(scene) {
       tower(395 * j, i * 39, 35, 34, 42 + rand() * 160);
     }
   const architectureLOD = buildings.finish();
+  terrace.finish();
   const halo = new T.MeshBasicMaterial({
     map: canvasMap(128, 128, (c) => {
       const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -157,18 +234,24 @@ export function buildWorld(scene) {
       }
       for (let mid = -300; mid <= 300; mid += 120)
         for (let s of [-1, 1]) {
-          part(yellow, s * 0.13, 0.014, mid, 0.104, 0.015, 90);
-          part(ivory, s * 10, 0.014, mid, 0.16, 0.015, 96);
-          for (let k = -5; k <= 5; k++) part(ivory, s * 5, 0.014, mid + k * 8, 0.16, 0.015, 3.6);
-          for (let k = -6; k <= 6; k++) part(ivory, k * 1.55, 0.012, mid + s * 47, 0.74, 0.012, 2.9);
-          part(ivory, s * 5, 0.014, mid + s * 44, 10, 0.016, 0.4);
           for (let k = -1; k <= 1; k++) {
             const z = mid + 32 * k;
             if (!axis && r === 0 && (mid === -60 || (mid === 60 && s === 1 && k === 0))) continue;
             if (!axis && r === 0 && s === -1 && z === 92) continue;
             const lx = axis ? z : s * 11.6 + r,
               lz = axis ? s * 11.6 + r : z;
-            boxes.push({ x0: lx - 0.18, x1: lx + 0.18, z0: lz - 0.18, z1: lz + 0.18, h: 9, prop: true });
+            // Keep the park gates clear.
+            if (!k && Math.max(Math.abs(lx - parkSite.x), Math.abs(lz - parkSite.z)) < 52) continue;
+            // Nothing stands in the car lot's gate or the supermarket's doorway.
+            if (!axis && r === 240 && s === -1 && (z === lot.z || z === 60)) continue;
+            beginPole(lx,lz,9);
+            if (!axis && r === 120 && k === 0 && s === 1 && Math.abs(mid) < 190) {
+              part(steel, s * 11.6, 1.62, z, 0.18, 3.24, 0.18);
+              part(steel, s * 11.1, 2.24, z, 1.55, 0.14, 0.18);
+              pole = null;
+              brokenPoles.push({ x: lx - 0.45, z: lz });
+              continue;
+            }
             part(steel, s * 11.6, 4.45, z, 0.18, 8.9, 0.18);
             part(dark, s * 11.6, 0.75, z, 0.4, 1.5, 0.4);
             part(steel, s * 10.05, 8.85, z, 3.3, 0.13, 0.15);
@@ -182,21 +265,26 @@ export function buildWorld(scene) {
               0.09,
               0.56,
             );
+            pole.bulb = lights.last;
             part(halo, s * 8.4, 8.6, z, 4, 4, 1, plane);
+            pole = null;
           }
           // Keep curbs mountable. The underpass has its own solid walls.
+          const signalZ = mid + s * 48, signalX = r + s * 11.35;
+          beginPole(axis ? signalZ : signalX, axis ? signalX : signalZ, 6.3);
           part(steel, s * 11.35, 3.15, mid + s * 48, 0.16, 6.3, 0.16);
           part(steel, s * 8.4, 6.2, mid + s * 48, 6, 0.14, 0.14);
           part(dark, s * 5.5, 5.5, mid + s * 48, 0.53, 1.42, 0.46);
           part(axis ? red : green, s * 5.5, axis ? 5.93 : 5.07, mid + s * 48, 0.32, 0.32, 0.49);
+          pole = null;
         }
     }
   const wind = trees(scene, boxes, rand, maps);
+  const park = buildPark(scene, boxes, lights, noise, wind);
   // Vertical, two-sided lightboxes on storefronts.
   function lightbox(x, z, title, hue) {
-    const mat = new T.MeshBasicMaterial({
-      map: canvasMap(128, 768, (c) => {
-        c.fillStyle = '#0f182a';
+    const face = canvasMap(128, 768, (c) => {
+        c.fillStyle = '#0b0c0f';
         c.fillRect(0, 0, 128, 768);
         c.strokeStyle = hue;
         c.lineWidth = 7;
@@ -206,9 +294,8 @@ export function buildWorld(scene) {
         c.textAlign = 'center';
         const step = 640 / title.length;
         for (let i = 0; i < title.length; i++) c.fillText(title[i], 64, 95 + step * (i + 0.5));
-      }),
-      color: new T.Color(0.87, 0.87, 0.87),
-    });
+      });
+    const mat = new T.MeshStandardMaterial({ map: face, emissiveMap: face, emissive: 0xffffff, emissiveIntensity: 1.7, roughness: 0.3 });
     box(steel, x, 11.9, z, 1.82, 10, 0.42);
     box(mat, x, 11.9, z, 1.68, 9.86, 0.45);
   }
@@ -222,56 +309,58 @@ export function buildWorld(scene) {
     finish,
     fixture: lights.fixture,
   });
-  lightbox(16.3, 48, 'GARAGE', '#c4ff39');
+  lightbox(16.3, -192, 'GARAGE', '#f3f6ff');
   // Open west face, with solid side and back walls and a clear apron.
-  const lime = lit(0.61, 0.97, 0.16),
+  const lime = lit(0.86, 0.92, 1.05),
     bay = standard(0x30394a, { roughness: 0.28, metalness: 0.35 });
   function wall(x, z, w, d) {
     box(steel, x, 3.5, z, w, 7, d);
     block(x, z, w, d);
     boxes.at(-1).h = 7;
   }
-  wall(44, 60, 1, 25);
+  wall(44, -180, 1, 25);
   for (const s of [-1, 1]) {
-    wall(31.25, 60 + s * 12, 24.5, 1);
-    wall(19.5, 60 + s * 10.5, 1, 3);
-    box(lime, 18.94, 3.13, 60 + s * 9.1, 0.15, 6, 0.2);
-    box(ice, 31, 5.96, 60 + s * 5, 21, 0.1, 0.28);
-    box(lime, 31, 1.4, 60 + s * 11.43, 23, 0.2, 0.06);
-    box(yellow, 28, 0.156, 60 + s * 3.2, 29, 0.025, 0.13);
+    wall(31.25, -180 + s * 12, 24.5, 1);
+    wall(19.5, -180 + s * 10.5, 1, 3);
+    box(lime, 18.94, 3.13, -180 + s * 9.1, 0.15, 6, 0.2);
+    box(ice, 31, 5.96, -180 + s * 5, 21, 0.1, 0.28);
+    box(lime, 31, 1.4, -180 + s * 11.43, 23, 0.2, 0.06);
+    box(yellow, 28, 0.156, -180 + s * 3.2, 29, 0.025, 0.13);
     for (let j = 0; j < 6; j++) {
-      box(ribs, 21 + j * 4, 3, 60 + s * 11.32, 0.45, 6, 0.3);
-      box(ice, 21 + j * 4, 3.6, 60 + s * 11.13, 0.11, 3.9, 0.08);
+      box(ribs, 21 + j * 4, 3, -180 + s * 11.32, 0.45, 6, 0.3);
+      box(ice, 21 + j * 4, 3.6, -180 + s * 11.13, 0.11, 3.9, 0.08);
     }
   }
-  box(bay, 31, 0.128, 60, 24, 0.035, 23);
-  box(steel, 31.5, 6.65, 60, 25, 0.9, 25);
-  box(dark, 19, 6.47, 60, 0.6, 2.3, 25);
-  box(lime, 18.66, 5.34, 60, 0.1, 0.12, 18.3);
-  for (let j = 0; j < 9; j++) box(ice, 21 + j * 2.5, 6, 60, 0.15, 0.14, 16);
+  box(bay, 31, 0.128, -180, 24, 0.035, 23);
+  box(steel, 31.5, 6.65, -180, 25, 0.9, 25);
+  box(dark, 19, 6.47, -180, 0.6, 2.3, 25);
+  box(lime, 18.66, 5.34, -180, 0.1, 0.12, 18.3);
+  for (let j = 0; j < 9; j++) box(ice, 21 + j * 2.5, 6, -180, 0.15, 0.14, 16);
   for (let j = 0; j < 3; j++)
-    for (const s of [-1, 1]) box(lime, 14 + j * 2, 0.16, 60 + s * 0.61, 0.24, 0.025, 1.55, -s * 0.61);
+    for (const s of [-1, 1]) box(lime, 14 + j * 2, 0.16, -180 + s * 0.61, 0.24, 0.025, 1.55, -s * 0.61);
+  const shutter = rollShutter(scene);
   const logo = new T.MeshBasicMaterial({
-    color: new T.Color(0.97, 1, 0.85),
+    color: new T.Color(1, 1, 1.05),
     map: canvasMap(1024, 128, (c) => {
       c.fillStyle = '#090e13';
       c.fillRect(0, 0, 1024, 128);
-      c.fillStyle = '#c4ff39';
-      c.font = 'italic 900 92px Arial';
+      c.fillStyle = '#f4f6fa';
+      c.font = '200 84px "Helvetica Neue", "Segoe UI", sans-serif';
+      c.letterSpacing = '26px';
       c.textAlign = 'center';
-      c.fillText('///  CITY GARAGE', 512, 98);
+      c.fillText('CITY GARAGE', 512, 98);
     }),
   });
   const board = new T.Mesh(new T.PlaneGeometry(14, 1.75), logo);
-  board.position.set(18.67, 6.57, 60);
+  board.position.set(18.67, 6.57, -180);
   board.rotation.y = -Math.PI / 2;
   scene.add(board);
-  const workLight = new T.PointLight(0xdeeeff, 95, 16, 1.65);
-  workLight.position.set(29, 4.7, 60);
+  const workLight = lightingFixtures.workLamp();
+  workLight.position.set(29, 4.7, -180);
   lights.fixture(workLight);
   for (const side of [-1, 1]) {
-    const fill = new T.PointLight(0xd9edff, 73, 13, 2);
-    fill.position.set(32, 4.45, 60 + side * 5);
+    const fill = lightingFixtures.garageFill();
+    fill.position.set(32, 4.45, -180 + side * 5);
     lights.fixture(fill);
   }
   // Visible perimeter behind the end-of-road striped barriers.
@@ -325,28 +414,17 @@ export function buildWorld(scene) {
     box(m, x + 5.15, 7.9, z, 10, 2.5, 0.65);
     for (let i = 0; i < 3; i++) box(ice, x + 2 + i * 3, 9.2, z + 0.4, 1, 0.08, 0.28);
   }
-  // Disabled emergency vehicles sit along the kerb, outside the through lanes.
-  const beacon = new T.PointLight(0xff1909, 9, 14);
+  // Emergency vehicles left along the kerb, outside the through lanes.
+  const beacon = lightingFixtures.beacon();
   beacon.position.set(-8.9, 2.12, 64);
   scene.add(beacon);
-  for (const [x, z] of [
+  const wreckSpots = [
     [-8.9, 64],
-    [8.9, -13],
-    [111, 160],
-    [-129, -183],
-    [-9, -115],
-  ]) {
-    box(steel, x, 0.58, z, 1.94, 0.68, 4.53);
-    box(dark, x, 1.1, z, 1.77, 0.64, 2.64);
-    box(concrete, x, 1.44, z, 1.75, 0.099, 2.58);
-    box(red, x, 1.56, z, 1.21, 0.132, 0.29);
-    for (let i of [-1, 1])
-      for (let j of [-1, 1]) {
-        box(dark, x + i * 0.91, 0.31, z + j * 1.44, 0.28, 0.62, 0.69);
-        box(j === 1 ? red : ivory, x + i * 0.65, 0.69, z + j * 2.27, 0.45, 0.143, 0.056);
-      }
-    boxes.push({ x0: x - 1.07, x1: x + 1.07, z0: z - 2.35, z1: z + 2.35, h: 1.6 });
-  }
+    [8.6, -13],
+    [111.4, 160],
+    [-128.6, -183],
+    [-8.6, -115],
+  ];
   for (let i = 0; i < 550; i++)
     box(
       i % 3 ? concrete : ivory,
@@ -363,23 +441,44 @@ export function buildWorld(scene) {
   for (const [mat, { items, geo }] of batches) {
     const mesh = new T.InstancedMesh(geo, mat, items.length),
       obj = new T.Object3D();
-    items.forEach(([x, y, z, w, h, d, a], i) => {
+    items.forEach(([x, y, z, w, h, d, a, fixture], i) => {
       obj.position.set(x, y, z);
       obj.scale.set(w, h, d);
       obj.rotation.y = a;
       obj.updateMatrix();
       mesh.setMatrixAt(i, obj.matrix);
+      if (fixture) fixture.parts.push({ mesh, i, rest: obj.matrix.clone() });
     });
     mesh.castShadow = mat === steel;
     mesh.receiveShadow = mat === concrete;
     scene.add(mesh);
   }
   return {
+    stepPoles(dt) {
+      for (const f of falling) {
+        f.angle = Math.min(Math.PI / 2, f.angle + dt * (1.4 + 4 * f.angle));
+        const rotation = new T.Matrix4().makeRotationAxis(f.axis, f.angle);
+        const offset = f.pivot.clone().sub(f.pivot.clone().applyMatrix4(rotation));
+        rotation.setPosition(offset);
+        for (const part of f.parts) {
+          part.mesh.setMatrixAt(part.i, new T.Matrix4().multiplyMatrices(rotation, part.rest));
+          part.mesh.instanceMatrix.needsUpdate = true;
+        }
+        if (f.angle === Math.PI / 2) falling.delete(f);
+      }
+    },
     wind,
+    park,
+    fabric,
     maps,
     architectureLOD,
+    exchange,
     motelLights,
+    shutter,
     boxes,
+    brokenPoles,
+    wreckSpots,
+    hotel,
     corners,
     road,
     noise,

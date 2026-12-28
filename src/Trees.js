@@ -156,5 +156,6 @@ export function trees(scene, boxes, rand, maps) {
   for (let i = 0; i < p.count; i++) p.setZ(i, 0.22 * Math.abs(p.getX(i)) - 0.42 * p.getY(i) ** 2);
   twig.computeVertexNormals();
   instances(twig, material, sprays);
-  return (t) => (wind.value = t);
+  const update = (t) => (wind.value = t);
+  return Object.assign(update, { material, twig });
 }

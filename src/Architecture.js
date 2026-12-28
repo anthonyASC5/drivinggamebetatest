@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 // Reusable chamfered footprint with independent UVs for each elevation.
-function shell() {
+export function shell() {
   const a = 0.445,
     path = [
       [-a, 0.5],
@@ -39,13 +39,14 @@ function shell() {
   g.computeVertexNormals();
   return g;
 }
-function glazing(tint, grime) {
+export function glazing(tint, grime, lit = 0.145) {
   const m = new T.MeshStandardMaterial({
     color: tint,
     metalness: 0.42,
     roughness: 0.26,
     envMapIntensity: 0.48,
   });
+  if (lit !== 0.145) m.customProgramCacheKey = () => 'glazing' + lit;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.grime = { value: grime };
     shader.vertexShader =
@@ -54,10 +55,12 @@ function glazing(tint, grime) {
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
-      wallAxis=normal;
-      wallPoint=(instanceMatrix*vec4(position,1.)).xyz;
+      // Turned with the building; unrotated city blocks come out unchanged.
+      mat3 turned=mat3(modelMatrix)*mat3(normalize(instanceMatrix[0].xyz),normalize(instanceMatrix[1].xyz),normalize(instanceMatrix[2].xyz));
+      wallAxis=turned*normal;
+      wallPoint=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
       building=dot(instanceMatrix[3].xz,vec2(.317,.911));
-      float bays=abs(normal.x*normal.z)>.2?1.:7.;
+      float bays=abs(normal.x*normal.z)>.2?1.:4.+floor(fract(sin(building)*4923.7)*9.);
       gridUV=uv*vec2(bays,max(1.,floor(length(instanceMatrix[1].xyz)/3.35+.5)));
     `,
       );
@@ -97,7 +100,7 @@ function glazing(tint, grime) {
       float haze=texture2D(grime,gridUV*.31).r;
       float fresnel=.04+.96*pow(1.-clamp(facing,0.,1.),5.);
       vec3 tint=exp(-vec3(.27,.12,.09)*(.4+depth)/facing);
-      float on=step(.855,hash(id+8.));
+      float on=step(${(1 - lit).toFixed(3)},hash(id+8.));
       vec3 light=mix(vec3(.42,.61,.79),vec3(1.,.57,.25),step(.21,seed));
       float distant=smoothstep(.15,.74,max(fwidth(gridUV.x),fwidth(gridUV.y)));
       totalEmissiveRadiance=light*on*mix(.19,1.2,rand)*mix(glass*room,.13,distant)*tint*(1.-fresnel);
@@ -125,7 +128,14 @@ export function architecture(scene, box, block, corners, maps, rand) {
   function tower(x, z, w, d, h, near = false) {
     const style = Math.floor(rand() * 5),
       floors = Math.max(1, Math.round((h - 4.4) / 3.35));
-    const height = floors * 3.35 + 4.4;
+    // Parameters vary independently so neighboring buildings have different
+    // bay spacing, parapets and setbacks while sharing render materials.
+    const story = 3.05 + rand() * 0.62,
+      height = 4.4 + floors * story;
+    const bays = 4 + Math.floor(rand() * 6),
+      projection = 0.26 + rand() * 0.78;
+    const roofWidth = 0.23 + rand() * 0.36,
+      roofDepth = 0.27 + rand() * 0.31;
     if (near) block(x, z, w + 0.6, d + 0.6);
     const step = floors > 6 ? Math.floor(floors * (0.54 + 0.23 * rand())) : floors;
     box(glass[(style + 1) % 5], x, 2.2, z, w + 0.6, 4.4, d + 0.6, 0, shape);
@@ -135,8 +145,8 @@ export function architecture(scene, box, block, corners, maps, rand) {
       const count = upper ? floors - step : step;
       const breadth = w - (upper ? 3 + style * 0.8 : 0),
         length = d - (upper ? 4 + style * 0.4 : 0);
-      const y = 4.4 + (upper ? step * 3.35 : 0),
-        size = count * 3.35;
+      const y = 4.4 + (upper ? step * story : 0),
+        size = count * story;
       box(glass[style], x, y + size / 2, z, breadth, size, length, 0, shape);
       box(cornice, x, y + size, z, breadth + 1.05, 0.67, length + 1.05, 0, shape);
       if (!near) continue;
@@ -163,21 +173,13 @@ export function architecture(scene, box, block, corners, maps, rand) {
                 mat,
               ]);
           }
-          for (let j = 0; j <= 7; j++) {
-            const offset = span * (j / 7 - 0.5);
-            part(
-              style % 2 ? frame : slab,
-              offset,
-              y + size / 2,
-              0.19,
-              0.28 + style * 0.05,
-              size,
-              0.51 + style * 0.08,
-            );
+          for (let j = 0; j <= bays; j++) {
+            const offset = span * (j / bays - 0.5);
+            part(style % 2 ? frame : slab, offset, y + size / 2, 0.19, 0.28 + style * 0.05, size, projection);
             if (!upper) part(cornice, offset, 2.1, 0.48, 0.44, 4.2, 0.7);
           }
           for (let j = 0; j < count; j++) {
-            const base = y + j * 3.35;
+            const base = y + j * story;
             part(style % 2 ? slab : cornice, 0, base, 0.17, span, 0.81, 0.57);
             if (street && j % 3 === style % 3) {
               const u = span * (style % 2 ? 0.21 : -0.21);
@@ -201,7 +203,7 @@ export function architecture(scene, box, block, corners, maps, rand) {
         }
     }
     const roof = height + 0.42;
-    box(cap, x - w * 0.14, roof + 1.7, z, w * 0.38, 3.4, d * 0.39, 0, shape);
+    box(cap, x - w * 0.14, roof + 1.7, z, w * roofWidth, 3.4, d * roofDepth, 0, shape);
     if (!near) return;
     box(frame, x + w * 0.23, roof + 0.65, z, 3.6, 1.3, 5);
     for (let j = 0; j < 5; j++) box(slab, x + w * 0.23, roof + 0.25 + j * 0.21, z + 2.52, 3.49, 0.072, 0.14);

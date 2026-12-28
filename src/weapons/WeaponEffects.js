@@ -1,3 +1,4 @@
+import { lightingFixtures } from '../graphics.js';
 import * as T from 'three';
 export function effects(scene, gun) {
   const flash = new T.Mesh(
@@ -15,7 +16,7 @@ export function effects(scene, gun) {
   );
   gun.add(flash);
   flash.position.set(0, 0.095, -0.72);
-  const light = new T.PointLight(0xffb35a, 0, 8);
+  const light = lightingFixtures.flash();
   scene.add(light);
   scene.userData.flash = light;
   const n = 32,
@@ -48,7 +49,7 @@ export function effects(scene, gun) {
  gl_Position=age>.72?vec4(2.):projectionMatrix*q;}`,
     fragmentShader: `varying vec2 v;varying float age,kind;void main(){
  float a=max(0.,1.-dot(v,v))*(1.-age/.72);
- vec3 color=kind==0.?vec3(.26):kind==2.?vec3(.47,.007,.003):kind==3.?vec3(.33,.3,.27):vec3(6.,2.,.31);
+ vec3 color=kind==4.?vec3(.65,.88,1.):kind==0.?vec3(.26):kind==2.?vec3(.47,.007,.003):kind==3.?vec3(.33,.3,.27):vec3(6.,2.,.31);
  gl_FragColor=vec4(color,kind==0.||kind==3.?1.-exp(-a*.087):a);}`,
   });
   const burst = new T.Mesh(g, mat);
@@ -63,10 +64,10 @@ export function effects(scene, gun) {
   }
   return {
     emit,
-    fire(weapon, pistol) {
+    fire(weapon, pistol, height = 0.09, out = -0.5, strength = 1) {
       weapon.add(flash);
-      flash.position.set(0, 0.1, pistol ? -0.29 : -0.72);
-      life = 1;
+      flash.position.set(0, height, out - 0.03);
+      life = strength;
       flash.rotation.z = Math.random() * 6;
       flash.scale.setScalar((pistol ? 1.48 : 0.75) + Math.random() * 0.6);
       flash.getWorldPosition(light.position);

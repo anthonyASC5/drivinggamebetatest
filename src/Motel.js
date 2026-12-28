@@ -1,3 +1,4 @@
+import { lightingFixtures } from './graphics.js';
 import * as T from 'three';
 import { canvasMap } from './world.js';
 
@@ -52,7 +53,7 @@ export function buildMotel(scene, box, boxes, { concrete, steel, dark, ivory, li
   }
   const lights = [];
   function globe(x, y, z, color, power, range) {
-    const light = new T.PointLight(color, power, range, 2);
+    const light = lightingFixtures.fixture(color, power, range);
     light.position.set(x, y, z);
     lights.push({ light, power });
     fixture(light);

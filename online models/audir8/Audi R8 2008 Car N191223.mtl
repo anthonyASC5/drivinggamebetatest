@@ -1,0 +1,167 @@
+# 
+# Wavefront material file
+# Converted by the DEEP Exploration  Deep Exploration 6.3 x64 6.3.3.8069
+# Right Hemisphere, LTD
+# http://www.righthemisphere.com/
+# 
+
+newmtl Carpaint
+Ka 0.905882 0.905882 0.905882
+Kd 0.905882 0.905882 0.905882
+Ks 1 1 1
+illum 2
+Ns 256
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Lamp_Emissive
+Ka 1 0.882353 0
+Kd 0.929412 0.886275 0.733333
+Ks 1 1 1
+illum 2
+Ns 1448.15
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Chrome
+Ka 0.72549 0.72549 0.72549
+Kd 0.815686 0.815686 0.815686
+Ks 1 1 1
+illum 2
+Ns 1448.15
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Plastic
+Ka 0.270588 0.270588 0.270588
+Kd 0.180392 0.180392 0.180392
+Ks 1 1 1
+illum 2
+Ns 181.019
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Iron_Metal
+Ka 0.180392 0.180392 0.180392
+Kd 0.0901961 0.0901961 0.0901961
+Ks 1 1 1
+illum 2
+Ns 724.077
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Glass
+Ka 0.921569 0.980392 0.964706
+Kd 0.921569 0.980392 0.964706
+Ks 1 1 1
+illum 2
+Ns 2048
+d 0.06
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Number
+Ka 0.905882 0.905882 0.905882
+Kd 0.905882 0.905882 0.905882
+Ks 1 1 1
+illum 2
+Ns 256
+map_Kd _num_12.png
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Metal
+Ka 0.815686 0.815686 0.815686
+Kd 0.815686 0.815686 0.815686
+Ks 1 1 1
+illum 2
+Ns 724.077
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Mirror
+Ka 0.72549 0.72549 0.72549
+Kd 0.815686 0.815686 0.815686
+Ks 1 1 1
+illum 2
+Ns 1448.15
+map_Kd 
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 
+
+newmtl Tire
+Ka 0.905882 0.905882 0.905882
+Kd 0.905882 0.905882 0.905882
+Ks 1 1 1
+illum 2
+Ns 64
+map_Kd frt6yvcf.png
+map_bump 
+bump 
+map_opacity 
+map_d 
+refl 
+map_kS 
+map_kA 
+map_Ns 

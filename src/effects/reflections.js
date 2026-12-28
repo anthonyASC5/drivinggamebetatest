@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { reconstruction } from './depth.js';
+import { roadLand, roadSurface, roadUniforms } from './Road.js';
 
 // Floating-point panorama with a horizon, tower silhouettes and area-light strips.
 export function probe(renderer, day) {
@@ -36,7 +37,7 @@ export function probe(renderer, day) {
   return target;
 }
 
-export function wetRoad(renderer, scene, camera, world, target, s) {
+export function wetRoad(renderer, scene, camera, world, target, s, shared) {
   const mirror = new T.PerspectiveCamera(),
     look = new T.Vector3(),
     planes = [new T.Plane(new T.Vector3(0, 1, 0), -0.035)];
@@ -47,94 +48,30 @@ export function wetRoad(renderer, scene, camera, world, target, s) {
     reflectionVP: { value: new T.Matrix4() },
     wetEnabled: { value: 1 },
     sunUp: { value: 0 },
-    ripple: { value: 0 },
+    ...shared,
     wave: { value: 0 },
     lampData: { value: world.lights.shafts },
   };
-  world.road.material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader =
-      'varying vec3 street;\n' +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `
-      #include <worldpos_vertex>
-      street=(modelMatrix*vec4(position,1.)).xyz;`,
-      );
-    shader.fragmentShader =
-      `
-    varying vec3 street;
-    uniform sampler2D mirrorMap,paving;
-    uniform mat4 reflectionVP;
-    uniform vec4 lampData[6];
-    uniform float wetEnabled,sunUp,ripple,wave;
-    ` +
-      shader.fragmentShader
-        .replace(
-          '#include <roughnessmap_fragment>',
-          `
-      #include <roughnessmap_fragment>
-      vec2 uv=street.xz;
-      vec3 grain=texture2D(paving,uv*.181).rgb-.5;
-      vec3 crack=texture2D(paving,uv*.039).rgb-.5;
-      vec2 cell=fract(uv*2.)-.5;
-      float ring=fract(wave*1.8+fract(sin(dot(floor(uv*2.),vec2(77.1,31.)))*561.));
-      grain.rg+=.04*sin(uv*11.+wave)+ripple*cell*sin(52.*(length(cell)-ring))*(1.-ring);
-      float seam=texture2D(paving,uv*.085).a;
-      vec2 lane=abs(mod(uv+60.,120.)-60.);
-      float tyre=abs(abs(mod(min(lane.x,lane.y),5.)-2.5)-.86);
-      float tracks=(1.-smoothstep(.065,.23,tyre))*(.7+grain.b)*smoothstep(9.,17.,max(lane.x,lane.y));
-      float wet=smoothstep(.018,.28,crack.b+grain.b*.37-grain.r*.07);
-      roughnessFactor=clamp(.79-.51*wet+grain.r*.16-tracks*.052,.22,.96);
-      diffuseColor.rgb*=(.75+grain.r*.44+grain.g*.24-.22*wet-.32*tracks)*(.17+.83*seam);
-    `,
-        )
-        .replace(
-          '#include <normal_fragment_maps>',
-          `
-      #include <normal_fragment_maps>
-      normal=normalize(mix(normal,mat3(viewMatrix)*vec3(0.,1.,0.),wet*.67)+mat3(viewMatrix)*vec3(grain.r,0.,grain.g)*.058);
-    `,
-        )
-        .replace(
-          '#include <opaque_fragment>',
-          `
-      vec3 eye=normalize(cameraPosition-street);
-      float fres=pow(1.-max(eye.y,0.),3.);
-      vec2 tile=abs(mod(uv+60.,120.)-60.);
-      vec2 lamp=tile.x<tile.y?tile:tile.yx;
-      float dist=length(vec2((lamp.x-8.4)*1.14,min(abs(lamp.y-28.),60.-lamp.y)*.62));
-      float tunnel=step(abs(uv.x),11.)*step(abs(uv.y+60.),37.5);
-      float farLamps=smoothstep(14.,27.,length(cameraPosition-street));
-      vec3 pools=vec3(.049,.027,.012)*exp(-dist*.39)*farLamps*(1.-sunUp)*(1.-tunnel);
-      // Indirect bounce under the active lamps, including power interruptions.
-      for(int i=0;i<6;i++){
-        vec2 dx=lampData[i].xz-uv;
-        pools+=abs(lampData[i].w)*vec3(.012,.009,.006)*exp(-dot(dx,dx)*.034);
-      }
-      outgoingLight=outgoingLight*(1.-.68*tunnel)+pools*(.81+grain.g*.46);
-      if(wetEnabled>.5){
-        vec4 rc=reflectionVP*vec4(street,1.);
-        vec2 at=rc.xy/rc.w*.5+.5;
-        vec2 distortion=vec2(.009,.037)*roughnessFactor*(grain.rg+crack.rg*.96+crack.bb);
-        at+=distortion;
-        vec2 o=vec2(.002,.014)*roughnessFactor;
-        vec3 image=texture2D(mirrorMap,at).rgb*.4;
-        image+=(texture2D(mirrorMap,at+o).rgb+texture2D(mirrorMap,at-o).rgb)*.3;
-        float fade=smoothstep(0.,.04,min(at.y,1.-at.y));
-        outgoingLight=mix(outgoingLight,image,(.022+.295*fres)*(.055+.86*wet)*fade*(1.-smoothstep(22.,72.,length(cameraPosition-street))));
-      }
-      #include <opaque_fragment>`,
-        );
-  };
+  // Replaces whatever was hooked in before, so it is due for tuning again.
+  Object.assign(world.road.material, { onBeforeCompile: (shader) => roadSurface(shader, uniforms), customProgramCacheKey: () => 'road' });
+  world.road.material.userData.localLighting = false;
   return (t) => {
     uniforms.wave.value = t;
-    uniforms.ripple.value = +s.rain;
-    uniforms.wetEnabled.value = +s.planar;
-    uniforms.sunUp.value = +s.day;
+    uniforms.rainfall.value = +s.rain;
+    // One mirror pass serves both surfaces. Inside the park it follows the
+    // fountain's water level, and hands back to the road beyond the kerb.
+    const { park } = world,
+      edge = Math.max(Math.abs(camera.position.x - park.x), Math.abs(camera.position.z - park.z)) - park.half,
+      pond = edge < 6;
+    const level = pond ? park.water + park.ground : 0;
+    uniforms.wetEnabled.value = s.planar ? (pond ? 0 : T.MathUtils.smoothstep(edge, 6, 12)) : 0;
+    park.mirror.map.value = target.texture;
+    park.mirror.strength.value = s.planar ? 1 - T.MathUtils.smoothstep(edge, 1, 6) : 0;
+    planes[0].constant = pond ? -level + 0.02 : -0.035;
+    uniforms.sunUp.value = scene.userData.daylight ?? 0;
     if (!s.planar) return;
     mirror.position.copy(camera.position);
-    mirror.position.y *= -1;
+    mirror.position.y = 2 * level - mirror.position.y;
     camera.getWorldDirection(look);
     look.y *= -1;
     mirror.up.set(0, -1, 0);
@@ -143,6 +80,7 @@ export function wetRoad(renderer, scene, camera, world, target, s) {
     mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     mirror.updateMatrixWorld();
     uniforms.reflectionVP.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
+    park.mirror.vp.value.copy(uniforms.reflectionVP.value);
     renderer.clippingPlanes = planes;
     world.road.visible = false;
     renderer.setRenderTarget(target);
@@ -155,8 +93,9 @@ export function wetRoad(renderer, scene, camera, world, target, s) {
 // Explicit road material mask, with geometric normals from view-position derivatives elsewhere.
 export const reflectShader =
   reconstruction +
+  roadLand +
   `
-uniform sampler2D colorTex,paving;
+uniform sampler2D colorTex;
 uniform mat4 projection;
 uniform float showNormals;
 varying vec2 vUv;
@@ -166,11 +105,11 @@ void main(){
  vec3 world=(cameraWorld*vec4(p,1.)).xyz;
  vec3 n=normalize(cross(dFdx(p),dFdy(p)));
  bool road=abs(world.y)<.008&&abs(world.x)<305.&&abs(world.z)<305.;
- vec3 tex=texture2D(paving,world.xz*.039).rgb-.5;
- vec3 grit=texture2D(paving,world.xz*.181).rgb-.5;
- float wet=smoothstep(.018,.28,tex.b+grit.b*.37-grit.r*.07);
- float rough=road?.79-.51*wet+grit.r*.16:1.;
- if(road)n=vec3(.032*tex.r,1.,.032*tex.g)*mat3(cameraWorld);
+ float rough=1.;
+ if(road){
+   rough=mix(1.,.06,water(wearing(world.xz),texture2D(roadO,world.xz*.333).b,world.xz).x);
+   n=vec3(0.,1.,0.)*mat3(cameraWorld);
+ }
  if(showNormals>.5){gl_FragColor=vec4(d>.99999?vec3(0.):n*.5+.5,1.);return;}
  gl_FragColor=vec4(0.);
  if(rough>.62||p.z< -65.)return;

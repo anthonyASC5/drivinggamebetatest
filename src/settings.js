@@ -9,7 +9,7 @@ export function settings(onChange) {
     ...presets.Medium,
     aa: 'Temporal',
     adaptive: true,
-    day: false,
+    day: 'Cycle',
     fov: 56,
     environment: true,
     fog: true,
@@ -25,11 +25,11 @@ export function settings(onChange) {
     rain: false,
     spray: true,
     sparks: true,
-    dust: true,
+    dust: false,
     blur: false,
     grain: true,
     dof: false,
-    motion: true,
+    motion: false,
     skyQuality: 'Preset',
     mirrorQuality: 'Half',
     maxZombies: 40,
@@ -40,6 +40,11 @@ export function settings(onChange) {
     fringe: false,
     vignette: true,
     storm: true,
+    volume: 0.9,
+    sensitivity: 1,
+    bob: 1,
+    sharpen: 0.55,
+    filtering: 16,
     debug: 'Beauty',
   };
   const $ = (id) => document.getElementById(id),
@@ -47,11 +52,21 @@ export function settings(onChange) {
   try {
     Object.assign(s, JSON.parse(localStorage.getItem('harbor.graphics.v1')));
   } catch {}
+  s.motion = s.blur = s.dust = false;
+  // Earlier versions saved this as a switch.
+  if (typeof s.day !== 'string') s.day = 'Cycle';
+  // Everyday options first; everything after `Advanced` sits in a closed drawer.
   const rows = [
-    ['quality', 'Preset', Object.keys(presets)],
-    ['day', 'Daylight'],
-    ['aa', 'Anti-aliasing', ['Temporal', 'SMAA']],
+    ['volume', 'Volume', 0, 1, 0.05],
+    ['sensitivity', 'Mouse sensitivity', 0.2, 3, 0.1],
+    ['bob', 'Walk shake', 0, 1.5, 0.1],
     ['fov', 'Field of view', 42, 80, 1],
+    ['quality', 'Graphics', Object.keys(presets)],
+    ['sharpen', 'Sharpening', 0, 1, 0.05],
+    ['day', 'Time of day', ['Cycle', 'Night', 'Day']],
+    'Advanced',
+    ['aa', 'Anti-aliasing', ['Temporal', 'SMAA']],
+    ['filtering', 'Texture filtering', 1, 16, 1],
     ['scale', 'Render scale', 0.5, 1.25, 0.05],
     ['adaptive', 'Adaptive resolution'],
     ['debug', 'View', ['Beauty', 'Depth', 'Normals', 'SSR hits', 'Cloud density']],
@@ -86,25 +101,21 @@ export function settings(onChange) {
     'Particles',
     ['count', 'Particle budget', 0, 8000, 500],
     ['spray', 'Tire spray'],
-    ['dust', 'Dust'],
     ['rain', 'Rain'],
     ['sparks', 'Exhaust'],
     'Lens',
     ['bloom', 'Light bloom'],
-    ['blur', 'Speed blur'],
-    ['motion', 'Camera motion blur'],
     ['grain', 'Film grain'],
     ['dof', 'Depth of field'],
   ];
   const controls = {};
+  let list = $('options');
   function refresh() {
     for (const [key, input] of Object.entries(controls)) {
       if (input.type === 'checkbox') input.checked = s[key];
       else input.value = s[key];
       if (input.type === 'range') input.previousSibling.textContent = s[key];
     }
-    $('day').classList.toggle('active', s.day);
-    $('gear').classList.toggle('active', !panel.hidden);
   }
   function change(key, value) {
     s[key] = value;
@@ -116,10 +127,17 @@ export function settings(onChange) {
     } catch {}
   }
   for (const row of rows) {
+    if (row === 'Advanced') {
+      const drawer = document.createElement('details');
+      drawer.append(Object.assign(document.createElement('summary'), { textContent: row }));
+      list.append(drawer);
+      list = drawer;
+      continue;
+    }
     if (typeof row === 'string') {
       const h = document.createElement('h3');
       h.textContent = row;
-      $('options').append(h);
+      list.append(h);
       continue;
     }
     const [k, title, type, max, step] = row;
@@ -135,15 +153,14 @@ export function settings(onChange) {
     i.oninput = () => change(k, i.type === 'checkbox' ? i.checked : i.type === 'range' ? +i.value : i.value);
     controls[k] = i;
     l.append(i);
-    $('options').append(l);
+    list.append(l);
   }
   function toggle() {
     panel.hidden = !panel.hidden;
     refresh();
     document.activeElement.blur();
   }
-  $('day').onclick = () => change('day', !s.day);
-  $('gear').onclick = $('close').onclick = toggle;
+  $('close').onclick = toggle;
   refresh();
   return { s, toggle, panel };
 }

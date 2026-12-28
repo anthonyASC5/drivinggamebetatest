@@ -101,3 +101,71 @@ Garage — added independent body and wheel controls, three original kits, orbit
 Final checks — tested every Body and Wheels option, all six stance sliders, factory restore (compared original vertex and triangle summaries), preview drag/zoom, reset, kit persistence and leaving the garage. Tested X, RMB on both weapons, automatic and semi-auto fire, reload, M/G while aiming, cursor restoration and remount. No browser errors. A concurrent Chrome run timed out during load, so repeated all three motel routes separately and passed. Updated screenshots and README. Further testing could cover other GPUs and extreme combinations of wide wheels and lowered suspension. Tuning affects appearance only. Rematch the panel ranges if replacing the supplied car mesh.
 
 Dead City Drive (DCD) beta 05 — original title artwork, distressed road sign, functional title nav, metadata, favicon, HUD and plate. Removed the driving orbit and changed to free mouse look on foot with RMB for sights. Reduced motel light levels, synchronized fixtures and intermittent circuit outages, narrowed the indoor flashlight. Checked title navigation, desktop and portrait layouts, driving, free turn on foot, both sights and firing, entering 201–203 separately, returning down the stairs and driving away. Chrome checks and the skill client passed with no console errors. Further checks could cover pointer lock on other browsers.
+
+
+## V1.2 island survival update
+
+The opening now begins in the Audi. A seat pickup and window shot lead into driving. Street encounters, collectible supplies, the private gunshop, the vehicle lot, first-person weapons, ejection physics and controller input are implemented in the existing local Three.js game.
+
+Chrome gameplay checks exercised the opening, ejection and recovery. Controlled encounter checks used reachable approach points for life packs, armor, both Easter eggs, shop purchases and vehicle sales. Runovers, headshot rewards and automatic reload were checked. The controller input and dual-rumble call were checked with a simulated standard gamepad. A physical controller was unavailable. Archibase returned HTTP 403. The project uses its existing Huracán asset plus original vehicle and hotel models.
+
+Fleet and hotel update — converted the supplied cars, guns and hotel, added per-car customization, random burning wrecks, new instanced flames and a searchable four-floor hotel. Chrome checks covered buying and driving each lot vehicle, every garage option on all nine cars, saved builds, hotel loot, each weapon's sights, the gunshop, death and restart. The ambulance is built on the Tahoe because no ambulance model was supplied.
+
+Opening rebuild — replaced the seat pickup with a scripted wake-up in a detailed cockpit: eyelids, a distant infected, the window attack, grabbing the revolver, the shot with breaking glass, and a camera move out through the window. The attacker, hands and lap are original sculpts from `tools/sculpt.mjs`. Chrome checks covered the full sequence, skip, mouse look, map and settings pauses, stray keys, leaving the car straight after and death/restart.
+
+Driving and district update — graphics and lighting now live in src/graphics.js, with vehicle handling and engine voices in src/systems/vehicles.json. Added four camera views, free cabin look, mph, drift chains, movable vehicles, toppling street lamps, destination tracking, the Harbor Arms frontage, two alley gifts and a three-weapon mystery box.
+Chromium checks covered cabin free look, all four driving views, atlas selection, both one-time gifts, an unaffordable and a paid mystery roll, the katana, all seven gun audio voices and the shop door. A 14 m/s collision moved the burning taxi about 0.95 m and rebounded the player. The tested clean drift paid 67 coins at a 35 mph entry and 167 at 65 mph. The crashed chain paid zero. The starter Audi reached its 97 mph cap and the Huracán reached 198 mph in a straight-line simulation.
+
+## V1.3 park, boss and interface update
+
+Rebuilt the interface in a thin white face with a pause menu, and the garage as a full-screen viewport with anchor points, a card strip, a drive-in and working performance parts. Added Hollow Park with its horde and Malgrath, the relocated Harbor Exchange, loiterers, medkit drops, kill and headshot markers, synthesized infected voices, a sculpted parrot, and the death scene. The starter Audi is 20% slower (78 mph). Graphics additions: Verlet cloth, procedural trees and masonry, runtime-rigged boss and jointed alley characters, generated PBR and emissive maps, and a planar mirror for the fountain and puddles.
+
+Headless Chromium checks covered the opening (shot, and frozen until killed), death and restart, pause, settings, reset and new game, kill and headshot markers, medkit pickup, the ladder and marksman, the boss introduction from both gates, real shots on the boss, his second phase and death, and the garage with the Audi, Huracán, Countach and Fire Truck. No console errors. Sound was checked for signal only, not by ear.
+
+## V1.4 hotel, secrets and materials update
+
+The game now starts in room 704 of a ten-storey hotel. Added Alex, seven sculpted infected, police armour, four melee weapons, the weapon workbench, the inventory, longer randomized inspections, walk and run motion, footsteps, a new gunshop interior, the park rescue scene, the grenade launcher, eleven secrets with a second boss (Vessk), and Gravity-9. The horde is 56 and Malgrath has 5,200 health. The Huracán moved from the alley to the bunker beneath it.
+
+Graphics: contrast-adaptive sharpening, 16× filtering, per-material micro detail, a rebuilt road shader, KTX2 textures and new car paint, glass and rubber. First-use shader and texture work moved behind the loading screen.
+
+Headless Chromium checks on macOS covered the opening through to driving, every secret from entrance to exit, both bosses, the launcher's splash, melee damage per weapon, drop rates over 2,700 kills (9.8% medkits, 14.7% ammunition), 20,000 passenger rolls (6.0%), the workbench, death and restart indoors and out, pause, map and New Game. Several fights were run with damage to the player switched off. The longest frame after New Game fell from 359 ms to 39 ms, and on entering the car from 255 ms to 70 ms. Medium and High averaged 16.7 ms at 1280 × 720 in the street, park and sewer. Entering a hidden place for the first time takes one frame of about 150 ms, behind the door fade. Sound was not listened to, and other browsers and a physical controller were not tested.
+
+## V1.5 fixes and the Harbor Exchange
+
+City walls were missing from the navigation grid: `solids.forEach(index)` passed the loop counter as `remove`. They are indexed again, movement is sub-stepped, and the park's gate leaves have colliders. Zombies are 10% slower, take about a second to notice you, wind up before a blow, and are knocked back by an opening door. Pickups can no longer be taken through walls.
+
+Characters: wrists are no longer skinned to the hips, soles are closed, women have their own face shape, and the look-at turn no longer accumulates on held poses. The girl in the park is now Gina. Alex sits on the half landing between floors 7 and 6.
+
+Added `src/places/Hall.js` (Exchange interior), a sign and lamp at the bunker door, bathroom medkits, a six-round starting gun and one inspection per key press.
+
+Scanned models from Poly Haven (CC0) are packed by `tools/props.mjs` into `assets/props/` and served by `src/systems/Props.js`. `Rooms.js` holds the hotel furniture sets, televisions and dealing; rooms 704 and 204 always use `plain`. Bathroom doors are real doors (`kind: 'bath'`). `Brownstones.js` builds the terrace opposite the hotel and the alley fittings. Fab was not used: its downloads need the user to accept Epic's licence agreement.
+
+## V1.6 missions, car lot, day and night
+
+Added side missions (`src/story/Missions.js`, `Ambulance.js`, `src/places/Market.js`), the gun store (`src/ui/Store.js`, 13 new weapons in `src/weapons/Stock.js`), the relocated car lot with ten lofted cars (`CarLot.js`, `Coachwork.js`), the day cycle (`Daylight.js`), the bunker hatch and Sterling Vane, the sewer cover, test mode and an importer for the Fab packs (`tools/import-fab.mjs`, `src/systems/Imports.js`).
+
+The Fab packs are not included: the owner downloads them under Fab's licence. Until then the cars, weapons and burnt shells are built-in stand-ins. The FPS Weapon Bundle ships only for Unreal, so its guns are modelled here.
+
+Headless Chromium checks covered both missions (complete, declined, timed out), the store, buying and driving a car, 19 distinct measured top speeds, damage from all 13 new weapons, the bunker from hatch to driving out, the sewer cover, test mode through death and new game, three new cars in the garage, no infected on the roads by day, no wall crossings, and 60 fps by night, by day and during the changeover. The importer was checked with generated GLB files, not the real packs.
+
+## V1.7 Unlimited Drive, deletes and loading
+
+Added Unlimited Drive (`src/highway/`): a seeded endless highway in nine districts, lane-based pooled traffic, pass scoring with combos, Free Drive and High Score, a workshop sharing the City Garage interface, weather and time choices, and a floating origin that shifts every 1,000 m. Existing cars have no nitro, manual gearbox or body damage, so neither does the mode.
+
+Added part deletes and clear taillights (`src/Deletes.js`), closeness bonuses on near misses, a low default highway camera, and a title that shows immediately while the city loads behind a time-paced bar (`src/ui/Loader.js`, `src/systems/Pace.js`).
+
+Headless Chromium checks at 1280 x 720 covered every district, crash, results, restart, workshop purchases, switching modes repeatedly with steady memory, a 60 km run, scoring cases, Heavy, Extreme and Gridlock traffic at 60 fps on Medium, deletes on eight cars, and Dead City's opening, street driving and garage. Sound was not listened to; controllers and other browsers were not tested.
+
+The title screen is now a live 3D scene (`src/title/`) after the owner's reference: a flooded street, two mode cards that enlarge and take colour when pointed at, animated zombies and cars, rain, lightning and thunder. It runs in a worker with its modules handed over as blobs, since workers have no import map. The skeleton, clips and flesh shader moved to `src/player/Rig.js` so both can use them. Until the city is ready the title draws about 1.1 million pixels at a reduced rate; without that, loading at 4K took 50 s instead of 4.
+
+Unlimited Drive now offers only the Audi S3, Audi R8 and Huracán, all free from the start, with 30,000 starting credits (added once to older saves). Driving a car in Dead City no longer unlocks it there. Other models still appear as highway traffic.
+
+## V1.8 ramp, handling, traffic and interiors
+
+Unlimited Drive runs now leave the workshop onto a street and an on-ramp (`Track.js` entry, `Chunks.js` approach). Camera 2 is the default. `Handling.js` adds a two-axle tire model with weight transfer, understeer, oversteer and rollovers. The S3 reaches 127 mph and the Huracan keeps 198 mph with slower gearing. Dead City handling is unchanged.
+
+Highway traffic uses only the scanned cars, a pickup cut from the Tahoe, and new van, box truck, semi and bus bodies (`Lorries.js`). The lofted cars, ambulance and Countach no longer appear there. `src/Cockpit.js` replaces the scans' dashboards, wheels, consoles and seats in the three highway cars (150,000 to 190,000 triangles each) with ambient light computed in the material.
+
+Headless Chromium checks: every district, the ramp, crash, results, restart, deletes, city drive and garage, the opening cabin, and Heavy and Gridlock traffic at 60 fps on Medium at 1280 x 720.
+
+Maps: the small map shows twice the distance and zooms out further with speed, icons keep a constant size and part when crowded, and names on the large map are placed so none overlap. The car lot still uses built-in stand-ins until the owner's Fab download is imported.

@@ -1,6 +1,12 @@
+import { lightingFixtures } from './graphics.js';
+import { catalog, streetCar } from './systems/Fleet.js';
+import { tuner } from './Tuner.js';
+import { cutter, deletable } from './Deletes.js';
+import { cockpit, furnished } from './Cockpit.js';
 import { factory, readBuild, workshop } from './Customs.js';
-import { vehicleFinish } from './Surfaces.js';
+import { lampMaterial, tyreRubber, vehicleFinish } from './Surfaces.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { persist } from './systems/Pace.js';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasMap } from './world.js';
@@ -300,8 +306,8 @@ function rearHardware() {
 export function makeCar(scene, camera, boxes, maps) {
   const root = new T.Group();
   scene.add(root);
-  const tail = new T.MeshBasicMaterial({ color: new T.Color(3.4, 0.001, 0.001) }),
-    head = new T.MeshBasicMaterial({ color: new T.Color(4, 5, 6) });
+  const tail = lampMaterial(new T.MeshBasicMaterial({ color: new T.Color(3.4, 0.001, 0.001) }), true),
+    head = lampMaterial(new T.MeshBasicMaterial({ color: new T.Color(4, 5, 6) }), false);
   const stopStrip = new T.MeshBasicMaterial({ color: 0x590606 });
   const reverse = new T.MeshBasicMaterial({ color: 0x9fa6af });
   const exhaust = new T.Vector3(0, 0.237, 2.44);
@@ -330,11 +336,11 @@ export function makeCar(scene, camera, boxes, maps) {
   shadow.position.y = 0.028;
   shadow.layers.set(1);
   root.add(shadow);
-  const lamp = new T.SpotLight(0xfff3da, 141, 38, 0.5, 0.6, 1.4);
+  const lamp = lightingFixtures.headlamp();
   lamp.position.set(0, 0.69, -2.37);
   lamp.target.position.set(0, -0.3, -13);
   root.add(lamp, lamp.target);
-  const stop = new T.PointLight(0xff1004, 1.1, 4, 1.6);
+  const stop = lightingFixtures.brakeLamp();
   stop.position.set(0, 0.19, 2.95);
   root.add(stop);
   const state = {
@@ -342,7 +348,7 @@ export function makeCar(scene, camera, boxes, maps) {
     yaw: 0,
     steer: 0,
     brake: false,
-    near: false,
+    cameraView: 0,
     flare: 0,
     gas: false,
     hit: false,
@@ -353,27 +359,86 @@ export function makeCar(scene, camera, boxes, maps) {
   };
   const curbs = boxes.filter((b) => b.curb),
     solids = boxes.filter((b) => !b.curb && !b.roof);
-  const windows = [];
-  let install,
+  const windows = [],
+    builds = new Map();
+  // Aftermarket exhausts are hollow, rolled-lip tips seated at the rear valance.
+  const tips = new T.Group(),
+    tip = new T.LatheGeometry(
+      [[0.036, 0], [0.052, 0], [0.054, 0.13], [0.061, 0.152], [0.057, 0.166], [0.049, 0.158], [0.046, 0.13], [0.036, 0.02]].map((q) => new T.Vector2(...q)),
+      28,
+    ).rotateX(Math.PI / 2),
+    alloys = [[0xc9ccd1, 0.95, 0.16], [0x15171a, 0.7, 0.34], [0x8f86b4, 0.95, 0.24]].map(([color, metalness, roughness]) => new T.MeshStandardMaterial({ color, metalness, roughness, side: T.DoubleSide }));
+  root.add(tips);
+  function fitExhaust({ exhaust: style, height }) {
+    tips.clear();
+    if (!style) return;
+    const places = style === 1 ? [-1, 1] : style === 2 ? [-1.12, -0.86, 0.86, 1.12] : [-0.09, 0.09];
+    for (const x of places) {
+      const mesh = new T.Mesh(tip, alloys[style - 1]);
+      mesh.scale.setScalar(style === 2 ? 0.86 : 1.12);
+      mesh.position.set(style === 3 ? x : x * exhaust.x, exhaust.y + height * 0.001 - 0.02, dims.l - 0.09);
+      mesh.layers.set(1);
+      tips.add(mesh);
+    }
+  }
+  // Performance stages are bought per model and last until the run ends.
+  const stages = new Map(),
+    stock = () => ({ engine: 0, turbo: 0, brakes: 0, tyres: 0 }),
+    stage = () => stages.get(state.model) ?? stock();
+  let tune,
+    install,
     plate,
     hardware,
     paints = [];
   body.traverse((o) => {
     if (o.material?.isMeshPhysicalMaterial && o.material.clearcoat === 0.75) paints.push(o.material);
   });
+  let shears = null;
+  const shellHome = new T.Vector3();
+  const paintOf = (model) => {
+    let found;
+    model.traverse((o) => (found ??= o.material?.name === 'Paint' ? o.material : undefined));
+    return found;
+  };
   function customize(build) {
     state.build = readBuild(build);
     state.color = state.build.color;
     state.bumper = state.build.rear !== 3;
-    if (install) install(state.build);
+    builds.set(state.model, state.build);
+    // Mirrors leave with the doors, and a wing with the lid it was bolted to.
+    const fitted = { ...state.build };
+    if (deletable(state.model)) {
+      if (fitted.doors) fitted.mirrors = 3;
+      if (fitted.trunk) fitted.spoiler = 3;
+    }
+    const cut = alternate ? alternate.userData.cut : shears;
+    const recut = cut?.prepare(state.build);
+    if (alternate) tune?.(fitted);
+    else if (install) install(fitted);
     else for (const paint of paints) paint.color.set(state.color);
+    if (recut) {
+      // Bodywork is cut on a level car, then goes back to its stance.
+      const shell_ = alternate ? alternate.userData.body : body, { y } = shell_.position, { x } = shell_.rotation;
+      shell_.rotation.x = 0;
+      if (!alternate) shell_.position.copy(shellHome);
+      else shell_.position.y = 0;
+      cut.apply(state.build, alternate ? alternate.userData.paint : paintOf(body));
+      shell_.rotation.x = x;
+      shell_.position.y = y;
+    }
+    tail.userData.clear.value = +(state.build.taillights === 3);
+    inside()?.style(state.build);
+    fitExhaust(state.build);
   }
+  const dims = { ...catalog.Audi };
   const pos = root.position,
     eye = new T.Vector3(),
     aim = new T.Vector3(),
     offset = new T.Vector3();
   function reset() {
-    pos.set(2.5, 0, 89);
+    wide = orbit = velocityYaw = 0;
+    // At the kerb outside the Mariner Hotel.
+    pos.set(232.9, 0, -55);
     root.rotation.y = 0;
     Object.assign(state, {
       speed: 0,
@@ -390,23 +455,42 @@ export function makeCar(scene, camera, boxes, maps) {
     }
     follow(1, true);
   }
+  let orbit = 0,
+    wide = 0,
+    velocityYaw = 0;
+  // On the highway the road itself answers for ground, walls and grip.
+  let track = null;
   function follow(dt, snap = false, fov = 56) {
-    const u = min(1, abs(state.speed) / 62),
-      a = state.yaw;
+    const u = min(track ? 1.35 : 1, abs(state.speed) / 62),
+      a = state.yaw + orbit - Math.max(-0.19, Math.min(0.19, (state.slip || 0) * 0.013));
     offset.set(sin(a), 0, cos(a));
-    const distance = state.near ? 4.48 : 5.27;
-    eye.copy(pos).addScaledVector(offset, distance + u * 0.5);
-    eye.y = pos.y + (state.near ? 1.24 : 1.59) + u * 0.33;
+    // Pull back and up for longer, taller vehicles.
+    const extra = Math.max(0, dims.l - 2.2),
+      tall = Math.max(0, dims.h - 1.45);
+    if (state.cameraView === 3) {
+      const seat = inside()?.eye.toArray() ?? dims.eye ?? [-dims.w * 0.4, dims.h * 0.77, dims.l > 3 ? -dims.l * 0.6 : 0.12];
+      camera.position.set(...seat).applyQuaternion(root.quaternion).add(pos);
+      camera.rotation.set(-0.035 + (track?.grade ?? 0), state.yaw + orbit, 0, 'YXZ');
+      camera.fov = fov + 12;
+      camera.updateProjectionMatrix();
+      return;
+    }
+    // On the highway the first view sits low, just off the bumper.
+    const low = !!track && state.cameraView === 0;
+    const distance = (low ? 4.9 : state.cameraView === 1 ? 4 : state.cameraView === 2 ? 8 : 6.8) + wide * 3.8 + extra * 1.9 + tall * 0.5;
+    eye.copy(pos).addScaledVector(offset, distance + u * (low ? 1.7 : 3.2));
+    eye.y = pos.y + (low ? 0.92 : state.cameraView === 1 ? 1.4 : state.cameraView === 2 ? 6.8 : 2.3) + u * (low ? 0.1 : 0.33) + tall * (low ? 0.6 : 1.05);
+    if (track) eye.y -= track.grade * distance;
     if (snap) camera.position.copy(eye);
     else camera.position.lerp(eye, 1 - exp(-10 * dt));
     // Keep lateral damping without accumulating longitudinal lag at speed.
     const arm = (camera.position.x - pos.x) * offset.x + (camera.position.z - pos.z) * offset.z;
-    camera.position.addScaledVector(offset, distance + u * 0.5 - arm);
+    camera.position.addScaledVector(offset, distance + u * (low ? 1.7 : 3.2) - arm);
     // Clip the chase arm to the first expanded obstacle slab.
     const dx = camera.position.x - pos.x,
       dz = camera.position.z - pos.z;
     let t = 1;
-    for (const b of solids) {
+    if (!track) for (const b of solids) {
       if (b.h < 1.1 || b.prop) continue;
       const x1 = (b.x0 - 0.18 - pos.x) / (dx || 1e-7),
         x2 = (b.x1 + 0.18 - pos.x) / (dx || 1e-7);
@@ -418,44 +502,81 @@ export function makeCar(scene, camera, boxes, maps) {
     camera.position.x = pos.x + dx * t;
     camera.position.z = pos.z + dz * t;
     camera.position.y = max(camera.position.y, pos.y + 0.45 + (1 - t) * 3.4);
-    aim.copy(pos).addScaledVector(offset, -(state.near ? 5 : 4));
-    aim.y = pos.y + (state.near ? 0.66 : 0.89);
+    aim.copy(pos).addScaledVector(offset, -(state.cameraView === 1 ? 5 : 4));
+    aim.y = pos.y + (low ? 1.12 : state.cameraView === 1 ? 0.66 : 0.89) + tall * 0.62 + (track?.grade ?? 0) * 4;
     camera.lookAt(aim);
-    const next = Math.min(100, fov + u * 10 + Math.max(0, 1.45 - camera.aspect) * 39);
+    const next = Math.min(100, fov + 9 + u * 17 + Math.max(0, 1.45 - camera.aspect) * 39);
     if (next !== camera.fov) {
       camera.fov = next;
       camera.updateProjectionMatrix();
     }
   }
+  // What the bought stages add up to, shared by the physics and the garage meters.
+  const figures = (n) => ({
+    power: dims.power * (1 + n.turbo * 0.12 + n.engine * 0.05),
+    topMph: dims.topMph * (1 + n.engine * 0.06),
+    grip: dims.grip * (1 + n.tyres * 0.09),
+    braking: 1 + n.brakes * 0.16,
+  });
   function update(dt, keys) {
     const forward = keys.has('KeyW') || keys.has('ArrowUp'),
       back = keys.has('KeyS') || keys.has('ArrowDown');
     const steer =
       Number(keys.has('KeyA') || keys.has('ArrowLeft')) - Number(keys.has('KeyD') || keys.has('ArrowRight'));
-    const hand = keys.has('Space');
+    const looking = keys.has('ShiftLeft');
+    wide = T.MathUtils.damp(wide, +looking, 6, dt);
+    if (!looking) orbit = T.MathUtils.damp(orbit, 0, 9, dt);
+    const hand = keys.has('Space'),
+      tuned = figures(stage());
     let v = state.speed;
     if (state.gas && !forward && v > 10) state.flare = 0.22;
     state.flare = max(0, state.flare - dt);
     state.gas = forward;
     state.brake = hand || (back && v >= 0) || (forward && v < 0);
-    v += dt * ((forward ? (v < 0 ? 19 : 11.8) : 0) - (back ? (v > 0 ? 21 : 6.5) : 0));
-    v -= Math.sign(v) * min(abs(v), dt * (0.72 + 0.0024 * v * v + (hand ? 29 : 0)));
-    v = max(-13, v);
+    // Use the speedometer gear bands for the progressive launch curve.
+    v +=
+      dt *
+      ((forward ? (v < 0 ? 19 : v < 40 / 3.6 ? 5.6 : v < 80 / 3.6 ? 7.1 : v < 120 / 3.6 ? 8.4 : 11.8) * tuned.power : 0) -
+        (back ? (v > 0 ? 21 * tuned.braking : 6.5) : 0));
+    v -= Math.sign(v) * min(abs(v), dt * (0.72 + 0.00165 * v * v + (hand ? 6 : 0)));
+    // On the highway some gearboxes let less of the engine through than others.
+    if (track && forward && state.speed > 0 && v > state.speed) v = state.speed + (v - state.speed) * track.pull(state.speed / (tuned.topMph / 2.236936));
+    v = T.MathUtils.clamp(v, -13, tuned.topMph / 2.236936);
     state.steer += (steer - state.steer) * (1 - exp(-9 * dt));
-    const a = state.yaw + ((state.steer * v * dt * 0.18) / (1 + abs(v) * 0.1)) * (hand ? 1.43 : 1);
-    const x = pos.x - v * sin(a) * dt,
-      z = pos.z - v * cos(a) * dt;
+    if (track) {
+      const m = track.move(dt, { v, yaw: state.yaw, course: velocityYaw }, { steer, hand, gas: forward, brake: back && v > 0, ax: (v - state.speed) / dt, grip: tuned.grip });
+      state.slipAngle = Math.atan2(sin(m.yaw - m.course), cos(m.yaw - m.course));
+      const r = track.resolve(pos.x - m.v * sin(m.course) * dt, pos.z - m.v * cos(m.course) * dt, m.yaw, m.v, m.course);
+      velocityYaw = r.course;
+      state.yaw = r.yaw;
+      state.slip = sin(r.yaw - velocityYaw) * r.v;
+      state.speed = r.v;
+      state.hit = r.hit;
+      dress(dt, r.v);
+      return;
+    }
+    const turn = ((state.steer * v * 0.18) / (1 + abs(v) * 0.1)) * (hand ? 1.43 : 1),
+      a = state.yaw + turn * dt;
+    // Rear slip lets the chassis turn ahead of the direction of travel.
+    if (abs(v) < 1) velocityYaw = a;
+    const slip = Math.atan2(sin(a - velocityYaw), cos(a - velocityYaw));
+    const sliding = abs(slip) > 0.21 && abs(v) > 7;
+    const grip = (hand ? 1.05 : sliding ? 2.8 : 10) * tuned.grip;
+    velocityYaw += slip * (1 - exp(-grip * dt));
+    state.slipAngle = slip;
+    const x = pos.x - v * sin(velocityYaw) * dt,
+      z = pos.z - v * cos(velocityYaw) * dt;
     // Test both world and vehicle axes. A rotated car's empty AABB
     // corners should never catch a lamp, railing or building.
     const c = cos(a),
       si = sin(a),
-      w = 0.96,
-      l = 2.2;
+      { w, l } = dims;
     const rx = abs(si) * l + abs(c) * w,
       rz = abs(c) * l + abs(si) * w;
+    let knocked = false, rebound = 0.14;
     let hit = abs(x) + rx >= 299 || abs(z) + rz >= 299;
     for (const b of solids) {
-      if (x + rx <= b.x0 || x - rx >= b.x1 || z + rz <= b.z0 || z - rz >= b.z1) continue;
+      if (b.disabled || x + rx <= b.x0 || x - rx >= b.x1 || z + rz <= b.z0 || z - rz >= b.z1) continue;
       const bx = (b.x1 - b.x0) / 2,
         bz = (b.z1 - b.z0) / 2,
         dx = x - b.x0 - bx,
@@ -465,19 +586,34 @@ export function makeCar(scene, camera, boxes, maps) {
         abs(dx * si + dz * c) >= l + abs(si) * bx + abs(c) * bz
       )
         continue;
+      if (b.topple && abs(v) > 2) {
+        b.topple(-sin(velocityYaw)*Math.sign(v), -cos(velocityYaw)*Math.sign(v));
+        v *= 0.82;
+        knocked = true;
+        continue;
+      }
+      if (b.bump) {
+        b.bump(-v * sin(velocityYaw), -v * cos(velocityYaw));
+        rebound = 0.29;
+      }
       hit = true;
       break;
     }
-    if (hit) v = abs(v) < 1 ? 0 : -0.14 * v;
+    if (hit) v = abs(v) < 1 ? 0 : -rebound * v;
     else {
       const raised = curbs.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
       pos.set(x, T.MathUtils.damp(pos.y, raised ? 0.14 : 0, 26, dt), z);
       state.yaw = root.rotation.y = a;
     }
+    state.slip = Math.sin(a - velocityYaw) * v;
     state.speed = v;
-    state.hit = hit;
-    for (const { wheel, hub, front } of wheels) {
-      wheel.rotation.x -= (v * dt) / 0.35;
+    state.hit = hit || knocked;
+    dress(dt, v);
+  }
+  // Wheels and lamps follow whatever the physics decided.
+  function dress(dt, v) {
+    for (const { wheel, hub, front, radius = 0.35 } of alternate ? alternate.userData.wheels || [] : wheels) {
+      wheel.rotation.x -= (v * dt) / radius;
       if (front) hub.rotation.y = state.steer * 0.4;
     }
     tail.color.r = state.brake ? 10 : 3.4;
@@ -496,10 +632,12 @@ export function makeCar(scene, camera, boxes, maps) {
       let model;
       try {
         model = (
-          await new GLTFLoader()
-            .setMeshoptDecoder(MeshoptDecoder)
-            .setKTX2Loader(ktx)
-            .loadAsync(MODEL.url, (e) => report('Loading GLB · ' + Math.round(e.loaded / 1024) + ' KB'))
+          await persist(() =>
+            new GLTFLoader()
+              .setMeshoptDecoder(MeshoptDecoder)
+              .setKTX2Loader(ktx)
+              .loadAsync(MODEL.url, (e) => report('Loading GLB · ' + Math.round(e.loaded / 1024) + ' KB')),
+          )
         ).scene;
       } finally {
         ktx.dispose();
@@ -537,38 +675,7 @@ export function makeCar(scene, camera, boxes, maps) {
           if (m.name === 'Reverse') return reverse;
           if (m.name === 'Windows') {
             o.layers.set(1);
-            const glass = new T.MeshPhysicalMaterial({
-              name: 'Windows',
-              color: 0x839898,
-              roughness: 0.16,
-              ior: 1.49,
-              transmission: 0.83,
-              thickness: 0.023,
-              attenuationDistance: 0.044,
-              attenuationColor: new T.Color(0x4b6664),
-              clearcoat: 0.64,
-              clearcoatRoughness: 0.09,
-              normalMap: maps.metal.normalMap,
-              normalScale: new T.Vector2(0.012, 0.012),
-            });
-            glass.transparent = true;
-            glass.depthWrite = false;
-            glass.onBeforeCompile = (shader) => {
-              shader.fragmentShader = shader.fragmentShader.replace(
-                '#include <opaque_fragment>',
-                `
-                #ifndef USE_TRANSMISSION
-                float angle=clamp(abs(dot(normal,normalize(vViewPosition))),.05,1.);
-                float fresnel=.04+.96*pow(1.-angle,5.);
-                float transmit=exp(-.68/angle)*(1.-fresnel);
-                diffuseColor.a=1.-transmit;
-                outgoingLight*=vec3(.68,.85,.91)+fresnel*.37;
-                #endif
-                #include <opaque_fragment>`,
-              );
-            };
-            windows.push(glass);
-            return glass;
+            return windowGlass();
           }
           if (m.name === 'Lenses') {
             m.depthWrite = false;
@@ -608,32 +715,182 @@ export function makeCar(scene, camera, boxes, maps) {
         plate.position.set(0, 0.629, 2.181);
         model.add(plate);
         install = workshop(model, next, plate, hardware, head, tail, lamp);
+        shellHome.copy(model.position);
+        furnish('Lamborghini', model, new T.Group());
+        install(builds.get('Lamborghini') ?? { ...factory });
       } else {
         paints = [];
         model.traverse((o) => {
           if (o.material?.name === 'Paint') paints.push(o.material);
         });
       }
-      customize(state.build);
       root.remove(body);
       disposeObject(body);
       body = model;
       root.add(model);
       wheels = next;
-      state.model = MODEL.label;
-      report(state.model + ' • ' + next.length + ' wheel nodes');
+      if (install) shears = cutter('Lamborghini', catalog.Lamborghini, model, next, shellHome);
+      if (!alternate) customize(state.build);
+      model.visible = !alternate;
+      if (!alternate) state.model = 'Lamborghini';
+      report(MODEL.label + ' • ' + next.length + ' wheel nodes');
     } catch (e) {
       report('Procedural wedge • GLB unavailable · ' + e.message);
     }
   }
+  // Laminated glass. High quality refracts the cabin through it; otherwise the
+  // same thickness and Fresnel terms set its opacity.
+  function windowGlass(tint = 0x839898, attenuation = 0x4b6664) {
+    const glass = new T.MeshPhysicalMaterial({
+      name: 'Windows',
+      color: tint,
+      roughness: 0.16,
+      ior: 1.49,
+      transmission: 0.83,
+      thickness: 0.023,
+      attenuationDistance: 0.044,
+      attenuationColor: new T.Color(attenuation),
+      clearcoat: 0.64,
+      clearcoatRoughness: 0.09,
+    });
+    glass.transparent = true;
+    glass.depthWrite = false;
+    glass.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+        #ifndef USE_TRANSMISSION
+        float angle=clamp(abs(dot(normal,normalize(vViewPosition))),.05,1.);
+        float fresnel=.04+.96*pow(1.-angle,5.);
+        float transmit=exp(-.68/angle)*(1.-fresnel);
+        diffuseColor.a=1.-transmit;
+        // Clear glass has next to no body colour of its own.
+        outgoingLight-=totalDiffuse*.93;
+        outgoingLight*=vec3(.68,.85,.91)+fresnel*.37;
+        #endif
+        #include <opaque_fragment>`,
+      );
+    };
+
+    windows.push(glass);
+    return glass;
+  }
+  let alternate, cabinGlass;
+  // Full interiors, built the first time their car is used.
+  const cockpits = new Map();
+  const furnish = (name, shell_, base) => {
+    if (!cockpits.has(name)) cockpits.set(name, cockpit(name));
+    cockpits.get(name).fit(shell_, base);
+  };
+  function inside() {
+    const c = cockpits.get(state.model);
+    return c?.root.parent ? c : null;
+  }
+  const rubber = tyreRubber(new T.MeshStandardMaterial({ name: 'Rubber', color: 0x1b1b1d }));
+  function switchCar(name, color) {
+    if (alternate) root.remove(alternate);
+    const spec = catalog[name];
+    Object.assign(dims, spec);
+    state.model = name;
+    state.engineHarmonic = spec.engineHarmonic;
+    dims.eye = spec.eye;
+    alternate = name === 'Lamborghini' ? null : streetCar(name, color ?? spec.color, { Head: head, Tail: tail, Glass: (cabinGlass ??= windowGlass(0x6f7c80, 0x33474a)), Rubber: rubber });
+    body.visible = !alternate;
+    tune = null;
+    if (alternate) {
+      // The tuner measures the car at the origin, so fit it before parenting.
+      if (alternate.userData.detailed) {
+        tune = tuner(alternate, { head, tail, lamp, hardware: rearHardware() });
+        if (furnished.includes(name)) furnish(name, alternate.userData.body, alternate);
+        if (deletable(name)) alternate.userData.cut = cutter(name, spec, alternate.userData.body, alternate.userData.wheels);
+      }
+      root.add(alternate);
+    }
+    shadow.scale.set((dims.w / 0.96) * 1, dims.l / 2.2, 1);
+    lamp.position.z = -dims.l - 0.17;
+    lamp.target.position.z = -dims.l - 10.8;
+    if (alternate) exhaust.set(dims.w * 0.55, 0.3, dims.l + 0.02);
+    else exhaust.set(0.697, 0.356, 2.162);
+    stop.position.z = dims.l + 0.2;
+    scene.userData.tune?.();
+    customize(builds.get(name) ?? { ...factory, color: '#' + new T.Color(color ?? spec.color).getHexString() });
+  }
+  switchCar('Audi');
   reset();
   return {
+    // Keep the interior live: wheel, dials and how much daylight gets in.
+    furnish(camera, day) {
+      const c = inside(), v = abs(state.speed), near = camera.position.distanceToSquared(pos) < 9;
+      if (!c?.root.visible) return;
+      const band = [0, 25, 50, 80, 115, 150, 185, 400], gear = band.findIndex((n) => v * 3.6 < n), low = band[gear - 1] || 0;
+      c.update(root, { steer: state.steer, mph: v * 2.236936, heading: state.yaw, gear: track ? state.gear ?? 1 : state.speed < -0.2 ? 'R' : max(1, gear), rpm: track ? ((state.rpm ?? 900) - 800) / 7000 : 0.12 + 0.7 * ((v * 3.6 - low) / ((band[max(1, gear)] || 25) - low)) }, day, near);
+    },
+    get cockpit() {
+      return inside();
+    },
+    breakWindow() {
+      const glass = alternate?.getObjectByName('DriverGlass');
+      if (glass) glass.visible = false;
+    },
+    switchCar,
+    builds,
+    dims,
+    figures,
+    get stage() {
+      return stage();
+    },
+    // `tune({})` returns every car to stock; otherwise the patch fits this model.
+    tune(patch) {
+      if (!Object.keys(patch).length) stages.clear();
+      else stages.set(state.model, { ...stage(), ...patch });
+    },
+    // Turn the wheels for a scripted move.
+    roll(metres, steer = 0) {
+      for (const { wheel, hub, front, radius = 0.35 } of alternate ? alternate.userData.wheels || [] : wheels) {
+        wheel.rotation.x -= metres / radius;
+        if (front) hub.rotation.y = steer;
+      }
+    },
+    // Hub positions in the car's own space, for the garage's anchor points.
+    hubs() {
+      root.updateMatrixWorld(true);
+      return (alternate ? alternate.userData.wheels || [] : wheels).map((w) => ({ front: w.front, at: root.worldToLocal(w.hub.getWorldPosition(new T.Vector3())) }));
+    },
+    // Hand the car to another road, or back to the streets with null.
+    ride(next) {
+      track = next;
+      root.rotation.set(0, state.yaw, 0, 'YXZ');
+      velocityYaw = state.yaw;
+      orbit = wide = 0;
+      Object.assign(lamp, next ? { distance: 95, angle: 0.42, intensity: 420 } : { distance: 38, angle: 0.5, intensity: 141 });
+    },
+    face(yaw) {
+      state.yaw = velocityYaw = yaw;
+      state.steer = 0;
+    },
+    // Each mode keeps its own performance parts.
+    get stages() {
+      return new Map(stages);
+    },
+    set stages(next) {
+      stages.clear();
+      for (const [k, n] of next) stages.set(k, n);
+    },
+    addObstacle(b) {
+      solids.push(b);
+    },
+    displayModel() {
+      return body.clone(true);
+    },
     state,
     pos,
     root,
     exhaust,
     reset,
     update,
+    pan(dx) {
+      orbit -= dx * 0.006;
+    },
     follow,
     load,
     customize,
@@ -644,8 +901,10 @@ export function makeCar(scene, camera, boxes, maps) {
           m.needsUpdate = true;
         }
     },
+    // Whether an option can be had on this body at all.
+    offers: (k) => !['doors', 'roof', 'trunk'].includes(k) || deletable(state.model),
     get hasCustoms() {
-      return !!install;
+      return alternate ? !!tune : !!install;
     },
   };
 }

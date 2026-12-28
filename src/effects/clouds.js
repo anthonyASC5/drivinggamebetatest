@@ -23,6 +23,7 @@ export const clouds =
   `
 precision highp sampler3D;
 uniform sampler3D volume;
+uniform vec3 drift;
 uniform float lightning,base,top,wind,clock,coverage,cloudDensity;
 uniform int steps,lights;
 varying vec2 vUv;
@@ -30,6 +31,7 @@ float value(vec3 p){return texture(volume,p/64.).r;}
 float density(vec3 p,bool detail){
   float h=(p.y-base)/(top-base);
   float profile=smoothstep(0.,.18,h)*(1.-smoothstep(.57,1.,h));
+  p.xz+=drift.xz;
   p.x+=clock*wind;
   vec3 q=p*.009;
   float cover=value(q*.48)*.52+value(q)*.31+value(q*2.1)*.17;

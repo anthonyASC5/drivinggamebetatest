@@ -1,20 +1,25 @@
+import { carPaint } from './Surfaces.js';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasMap } from './world.js';
 
 const rims = ['Factory', 'Forged five', 'Split ten', 'Turbofan'];
 export const choices = {
-  hood: ['Hood', 'Stock', 'Vented carbon', 'Twin scoop', 'Removed'],
-  front: ['Front bumper', 'Stock', 'Street', 'Circuit', 'Removed'],
-  rear: ['Rear bumper', 'Stock', 'Street', 'Circuit', 'Removed'],
+  hood: ['Hood', 'Stock', 'Vented carbon', 'Twin scoop', 'Deleted'],
+  front: ['Front bumper', 'Stock', 'Street', 'Circuit', 'Deleted'],
+  rear: ['Rear bumper', 'Stock', 'Street', 'Circuit', 'Deleted'],
+  doors: ['Doors', 'Stock', 'Deleted'],
+  roof: ['Roof', 'Stock', 'Deleted'],
+  trunk: ['Trunk', 'Stock', 'Deleted'],
   fenders: ['Fenders', 'Stock', 'Riveted wide', 'GT arches'],
   skirts: ['Side skirts', 'Stock', 'Blade', 'Winglet'],
   diffuser: ['Diffuser', 'Stock', 'Four fin', 'Race tunnel'],
-  splitter: ['Splitter', 'Factory', 'Carbon lip', 'Race tray', 'Removed'],
-  mirrors: ['Mirrors', 'Stock', 'Aero', 'Race stalk', 'Removed'],
+  splitter: ['Splitter', 'Factory', 'Carbon lip', 'Race tray', 'Deleted'],
+  mirrors: ['Mirrors', 'Stock', 'Aero', 'Race stalk', 'Deleted'],
   headlights: ['Headlights', 'Stock', 'Amber blades', 'Ice blades'],
-  taillights: ['Taillights', 'Stock', 'Triple slats', 'Light bar'],
-  spoiler: ['Spoiler', 'Factory', 'Ducktail', 'High mount', 'Removed'],
+  taillights: ['Taillights', 'Stock', 'Triple slats', 'Light bar', 'Clear lens'],
+  spoiler: ['Spoiler', 'Factory', 'Ducktail', 'High mount', 'Deleted'],
+  exhaust: ['Exhaust', 'Stock', 'Twin steel', 'Quad black', 'Centre titanium'],
   frontRim: ['Front rims', ...rims],
   rearRim: ['Rear rims', ...rims],
   tires: ['Tires', 'Unlettered', 'Pirelli', 'Michelin', 'Toyo Tires'],
@@ -30,7 +35,7 @@ export const stance = {
 export const factory = Object.fromEntries(
   [...Object.keys(choices), ...Object.keys(stance)].map((k) => [k, 0]),
 );
-Object.assign(factory, { color: '#ffb300', caliper: '#ff8700', rimColor: '#d7d9e0' });
+Object.assign(factory, { color: '#ffb300', caliper: '#ff8700', rimColor: '#d7d9e0', ambient: '#2f7dff', upholstery: '#232326' });
 export const kits = [
   ['Factory', {}],
   [
@@ -119,7 +124,7 @@ export function readBuild(data) {
     if (Object.hasOwn(choices, k) && Number.isInteger(v) && v >= 0 && v < choices[k].length - 1) build[k] = v;
     if (Object.hasOwn(stance, k) && Number.isFinite(v))
       build[k] = T.MathUtils.clamp(v, stance[k][1], stance[k][2]);
-    if (['color', 'caliper', 'rimColor'].includes(k) && /^#[a-f0-9]{6}$/i.test(v)) build[k] = v;
+    if (['color', 'caliper', 'rimColor', 'ambient', 'upholstery'].includes(k) && /^#[a-f0-9]{6}$/i.test(v)) build[k] = v;
   }
   return build;
 }
@@ -306,7 +311,7 @@ function batch(parent, visible) {
   return { box, bar, strip, add, end };
 }
 
-function shell(model, build, materials, extras) {
+export function shell(model, build, materials, extras) {
   const { paint, carbon, metal, black, red, ice, amber } = materials;
   const { box, bar, strip, add, end } = batch(model, extras);
   const { front, rear, hood, fenders, skirts, diffuser, splitter, mirrors, headlights, taillights, spoiler } =
@@ -573,7 +578,7 @@ function lettering(brand) {
   return new T.MeshBasicMaterial({ map, alphaTest: 0.35, side: T.DoubleSide });
 }
 
-function wheelStyle(item, design, brand, materials, extras) {
+export function wheelStyle(item, design, brand, materials, extras) {
   const { wheel, side } = item,
     { rim, carbon, metal } = materials;
   const { box, add, bar, end } = batch(wheel, extras);
@@ -616,14 +621,12 @@ function wheelStyle(item, design, brand, materials, extras) {
   end();
 }
 
+let labelCache;
+export const tireLabels = () => (labelCache ??= choices.tires.slice(2).map(lettering));
+
 export function workshop(model, wheels, plate, hardware, head, tail, lamp) {
   const materials = {
-    paint: new T.MeshPhysicalMaterial({
-      metalness: 0.57,
-      roughness: 0.256,
-      clearcoat: 1,
-      side: T.DoubleSide,
-    }),
+    paint: carPaint(new T.MeshPhysicalMaterial({ side: T.DoubleSide })),
     carbon: standard(0x252b35, 0.39, 0.3),
     metal: standard(0xb2bac5, 0.67),
     black: standard(0x12171d, 0.11, 0.67),
@@ -654,7 +657,7 @@ export function workshop(model, wheels, plate, hardware, head, tail, lamp) {
   const filter = panelFilter(model);
   const extras = [],
     base = model.position.clone();
-  const labels = choices.tires.slice(2).map(lettering);
+  const labels = tireLabels();
   for (const item of wheels) {
     item.home = item.hub.position.clone();
     item.side = Math.sign(item.home.x);
@@ -668,6 +671,8 @@ export function workshop(model, wheels, plate, hardware, head, tail, lamp) {
   return (build) => {
     const { color, rear, rake, height } = build;
     for (const m of [...paints, materials.paint]) m.color.set(color);
+    // The source paint glows faintly orange, which tinted every other colour.
+    for (const m of paints) m.emissive.set(color).multiplyScalar(0.09);
     for (const m of calipers) m.color.set(build.caliper);
     materials.rim.color.set(build.rimColor);
     filter(build);
@@ -675,7 +680,7 @@ export function workshop(model, wheels, plate, hardware, head, tail, lamp) {
     hardware.visible = rear === 3;
     plate.visible = rear !== 3;
     lamp.color.set([0xfff3da, 0xffbc67, 0xbde8ff][build.headlights]);
-    for (const o of lights) o.visible = o.material === head ? !build.headlights : !build.taillights;
+    for (const o of lights) o.visible = o.material === head ? !build.headlights : build.taillights % 3 === 0;
     const style = Object.keys(choices)
       .map((k) => build[k])
       .join(',');
